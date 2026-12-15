@@ -553,13 +553,33 @@ local function buy()
   end
 end
 
+-- Live view on or off, from the card. Kept in config.json, so the launcher's "Doorway" setting follows it.
+local function toggle_view()
+  live_view = not live_view
+  cfg.doorway = live_view and "live" or "door"
+  local ok, e = pcall(DCT.save_config, cfg)
+  if not ok then DCT.warn("setting not saved: %s", tostring(e)) end
+  local H = S.built
+  if H then                                                   -- the doorway is rebuilt with or without the view
+    close_all()
+    local ok2, e2 = pcall(open_all, H)
+    if not ok2 then S.failed = true; pcall(close_all); DCT.warn("office not rebuilt: %s", tostring(e2)) end
+  end
+  DCT.log("live view %s", live_view and "on" or "off")
+end
+
 DCT.key("LEFT_MOUSE_BUTTON", function()
-  if Card.button_hovered() then buy() end
+  if not Card.button_hovered() then return end
+  local gs = current_game()
+  if gs and has_mark(gs, MARK) then toggle_view() else buy() end
 end)
 
 local function card_state(gs, host, mine)
   if mine then
-    return { meta = string.format("Yours. The door is on the south wall of the %s.", S.hall and S.hall.name:gsub("BP_DCT_Location_", "") or "hall") }
+    local where = S.hall and S.hall.name:gsub("BP_DCT_Location_", "") or "hall"
+    return { meta = string.format("Yours. The door is on the south wall of the %s. The live view shows the other " ..
+      "side of the doorway; without it the doorway has a door you walk through.", where),
+      button = live_view and "Live view: on" or "Live view: off", enabled = host }
   end
   local meta = "A 9 x 7 m office behind the south wall of your hall, with power and data ports through the wall. " ..
     "Furnish it with desks, workstations and sofas from the build menu."
