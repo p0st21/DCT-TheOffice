@@ -1,47 +1,32 @@
--- The Office: buy an office room behind the south wall of the hall, with a power and a data port next to its door.
--- Decoration only: the room is a place to build the game's own office items (desks, workstations, sofas, ...).
+-- The Office: buy an office room behind the south wall of the hall in the Locations tab, with power and data ports
+-- through the wall next to its door. Decoration only: the room is a place for the game's own office items.
 --
--- How it works (the approach comes from the OutdoorArea mod by MajinBarx, MIT License):
--- - The purchase is a mark in the save's own list of XP marks, so the save remembers it without a file.
+-- How it works (verified in game, see CLAUDE.md "Verified game facts"):
+-- - The purchase is a mark in the save's own list of XP marks (idea from the OutdoorArea mod by MajinBarx, MIT).
 -- - The room is made of simple shapes and built again after every load. The game does not save it.
 -- - The hall is one 3D model that can't be cut, so the doorway shows a painted view on both sides, and the wall's
 --   collision box is replaced by three boxes around the doorway.
--- - Office and cable items may be built outside the hall's build zone while the office is owned.
--- - The ports are the game's own Power junction and Network junction, placed with the game's own build call, so
---   they are saved and work like any other.
+-- - The game's build zone and grid are stretched over the office, and its navigation mesh is told about the new
+--   floor and doorway, so items can be built inside and staff can walk to them.
+-- - The ports are the game's own 3-way Power distributor and Network switch, placed with the game's own build call
+--   against the hall side of the wall, each with one extra output on the office side (DCT.ports.add).
 --
 -- Single player / host only: guests in co-op do not get the room.
 local Layout = require("layout")
-local Hint = require("hint")
-local Letters = require("letters")
+local Card = require("card")
 
-local cfg = DCT.config({ price = 2500000, buy_key = "E", lights = true, ports = true, sign = true })
+local cfg = DCT.config({ price = 2500000, lights = true, ports = true })
 local price = math.floor(math.max(0, tonumber(cfg.price) or 2500000))
-local buy_key = type(cfg.buy_key) == "string" and cfg.buy_key ~= "" and cfg.buy_key or "E"
 
-local MARK = "Mod_TheOffice"            -- in the save's list of XP marks: the office is bought
-local PORTS_MARK = "Mod_TheOffice_Ports_" -- .. hall: the ports were placed in this hall
-local LOCATION = 7                      -- EDCTFinanceCategory::Location, the same as buying a hall
-local FLOOR = 0.6                       -- floor height of the halls
-local EYE, DISTANCE = 165, 300          -- for the painted views in the doorway
-
--- Items that may be built in the office. Cable items too, so power and data can be run inside.
-local ITEMS = {
-  "Desk", "OfficeChair", "Workstation", "Sofa", "CoffeeCorner", "Plant", "TallPlant", "FloorLamp", "MobileWhiteboard",
-  "WaterCooler", "VendingMachine", "ArcadeMachine", "RecycleBin", "FireExtinguisher", "Wardrobe", "WallSign",
-  "WallShelf", "WallShelf_1x1", "WallRevenueBoard", "GlassPartition", "GlassPartition25cm", "OfficePartition",
-  "OfficePartition25cm", "HalfWall", "HalfWall25cm", "HalfWallPost",
-  "PowerJunction", "NetworkJunction", "PowerRepeater", "NetworkRepeater", "PowerDistributor", "PowerDistributor3",
-  "PowerDistributor8", "PowerDistributor12", "NetworkSwitch", "NetworkSwitch3", "NetworkSwitch8", "NetworkSwitch12",
-  "CableShelf", "CableShelf_1x1", "RepeaterCableShelf",
-}
--- OutdoorArea allows these outside too: never switch them off while it is loaded.
-local SHARED = { PowerJunction = true, PowerRepeater = true, PowerDistributor = true, PowerDistributor3 = true,
-  PowerDistributor8 = true, CableShelf = true, CableShelf_1x1 = true }
+local MARK = "Mod_TheOffice"                  -- in the save's list of XP marks: the office is bought
+local PORTS_MARK = "Mod_TheOffice_WallPorts_" -- .. hall: the ports were placed in this hall
+local LOCATION = 7                            -- EDCTFinanceCategory::Location, the same as buying a hall
+local FLOOR = 0.6                             -- floor height of the halls
+local EYE, DISTANCE = 165, 300                -- for the painted views in the doorway
+local GRID_MODE = 1                           -- EBaquPlacementMode::Grid: the ports refuse free placement
 
 local CARPET, WALL, CEILING, TRIM = { 0.10, 0.12, 0.16 }, { 0.55, 0.55, 0.52 }, { 0.62, 0.62, 0.62 }, { 0.08, 0.08, 0.09 }
-local DOOR_WOOD, FRAME, PANEL, SIGN_TEXT = { 0.30, 0.18, 0.09 }, { 0.75, 0.75, 0.75 }, { 0.02, 0.025, 0.04 }, { 0.9, 0.55, 0.05 }
-local LAMP = { 1, 1, 0.95 }
+local DOOR_WOOD, FRAME, LAMP = { 0.30, 0.18, 0.09 }, { 0.75, 0.75, 0.75 }, { 1, 1, 0.95 }
 
 local function valid(o)
   if o == nil then return false end
@@ -51,7 +36,11 @@ end
 
 local function money(n)
   local s = tostring(n):reverse():gsub("(%d%d%d)", "%1,"):reverse()
-  return (s:gsub("^,", ""))
+  return "$" .. (s:gsub("^,", ""))
+end
+
+local function toast(text, warn)
+  pcall(function() DCT.player():ClientShowToast(warn and 2 or 1, FName("None"), FText(text), 0, 0) end)
 end
 
 -- After a load, the previous world's game state and player stay in memory for a while, and DCT.game_state() /
@@ -100,7 +89,7 @@ local function add_mark(gs, mark)
   return has_mark(gs, mark)
 end
 
--- The hall in use -------------------------------------------------------------------------
+-- Halls -------------------------------------------------------------------------------------
 
 -- The side walls of a hall: boxes that are tall, not the floor or the ceiling.
 local function side_walls(loc)
@@ -115,8 +104,7 @@ local function side_walls(loc)
   return list
 end
 
--- The hall in use is the only one whose walls have collision. Our own shrunk wall keeps it on, so this still works
--- after the doorway is open.
+-- The hall in use is the only one whose walls have collision. The shrunk wall keeps it on.
 local function hall_in_use()
   for _, loc in ipairs(DCT.find_all("DCTLocation")) do
     local on = false
@@ -125,11 +113,42 @@ local function hall_in_use()
   end
 end
 
+local function short_name(loc) return loc:GetFullName():match("[^.]+$"):gsub("_C_%d+$", "") end
+
+-- Layouts of every hall, by short name. The halls don't change, so they are read once, before the mod changes a wall.
+local layouts = nil
+local function all_layouts()
+  if layouts then return layouts end
+  local found = {}
+  for _, loc in ipairs(DCT.find_all("DCTLocation")) do
+    local inside, thick = Layout.inside(side_walls(loc))
+    local L = inside and Layout.compute(inside, thick)
+    if L then found[short_name(loc)] = L end
+  end
+  if next(found) then layouts = found end
+  return found
+end
+
 -- Everything below belongs to one loaded world.
 local S = {}
 local function reset(world)
-  S = { world = world, halls = {}, actors = {}, offer = nil, message_until = 0, confirm_until = 0 }
-  Hint.reset()
+  S = { world = world, halls = {}, actors = {}, confirm_until = 0 }
+end
+
+local function hall_info(loc)
+  local id = loc:GetFullName()
+  local H = S.halls[id]
+  if H then return H end
+  local name = short_name(loc)
+  local L = all_layouts()[name]
+  if not L then error("no layout for " .. name, 0) end
+  local south
+  for _, w in ipairs(side_walls(loc)) do if w.hx > w.hy and (not south or w.y < south.y) then south = w end end
+  if not south then error("no south wall in " .. name, 0) end
+  H = { id = id, name = name, loc = loc, layout = L,
+    south = { comp = south.comp, x = south.x, y = south.y, z = south.z, hx = south.hx, hy = south.hy, hz = south.hz } }
+  S.halls[id] = H
+  return H
 end
 
 -- Shapes -----------------------------------------------------------------------------------
@@ -147,7 +166,7 @@ local function spawn(list, path, x, y, z)
   return a
 end
 
--- A box from corner to corner. color = nil: invisible. solid = false: no collision.
+-- A box from corner to corner. solid = false: no collision.
 local function block(list, x1, y1, z1, x2, y2, z2, color, solid)
   if x2 - x1 < 0.01 or y2 - y1 < 0.01 or z2 - z1 < 0.01 then return end
   local a = spawn(list, "/Script/Engine.StaticMeshActor", (x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2)
@@ -156,12 +175,8 @@ local function block(list, x1, y1, z1, x2, y2, z2, color, solid)
   c:SetStaticMesh(class("/Engine/BasicShapes/Cube.Cube"))
   a:SetActorScale3D({ X = (x2 - x1) / 100, Y = (y2 - y1) / 100, Z = (z2 - z1) / 100 })
   c:SetCollisionEnabled(solid == false and 0 or 3)
-  if color then
-    local m = c:CreateDynamicMaterialInstance(0, class("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"), FName("None"))
-    if valid(m) then m:SetVectorParameterValue(FName("Color"), { R = color[1], G = color[2], B = color[3], A = 1 }) end
-  else
-    a:SetActorHiddenInGame(true)
-  end
+  local m = c:CreateDynamicMaterialInstance(0, class("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"), FName("None"))
+  if valid(m) then m:SetVectorParameterValue(FName("Color"), { R = color[1], G = color[2], B = color[3], A = 1 }) end
   return a
 end
 
@@ -189,16 +204,16 @@ local function painter(list, L, face, toward)
 end
 
 local function paint_office(L)                             -- seen from the hall: carpet, walls, ceiling, a lamp
-  local list, r, d = S.actors, L.room, L.door
-  local rect, seen = painter(list, L, L.wall_inner + 4, 1)
+  local r, d = L.room, L.door
+  local rect, seen = painter(S.actors, L, L.wall_inner + 4, 1)
   local zb, xb = seen(r.y2 - r.y1 + (L.wall_inner - L.wall_outer))
-  rect(0, d.x1, FLOOR, d.x2, d.height, WALL)                -- side walls
-  rect(1, d.x1, FLOOR, d.x2, zb(FLOOR), CARPET)              -- floor up to the back wall
+  rect(0, d.x1, FLOOR, d.x2, d.height, WALL)
+  rect(1, d.x1, FLOOR, d.x2, zb(FLOOR), CARPET)
   rect(1, d.x1, zb(r.height), d.x2, d.height, CEILING)
-  rect(2, xb(r.x1), zb(FLOOR), xb(r.x2), zb(r.height), { 0.6, 0.6, 0.57 })   -- back wall, a bit brighter
-  rect(3, xb(r.x1), zb(FLOOR), xb(r.x2), zb(FLOOR + 10), TRIM)               -- skirting
+  rect(2, xb(r.x1), zb(FLOOR), xb(r.x2), zb(r.height), { 0.6, 0.6, 0.57 })
+  rect(3, xb(r.x1), zb(FLOOR), xb(r.x2), zb(FLOOR + 10), TRIM)
   local zl = seen((r.y2 - r.y1) / 2)
-  rect(3, d.x - 20, zl(r.height) - 4, d.x + 20, zl(r.height), LAMP)         -- ceiling lamp
+  rect(3, d.x - 20, zl(r.height) - 4, d.x + 20, zl(r.height), LAMP)
 end
 
 local function paint_hall(L)                               -- seen from the office: hall floor, far wall, light strip
@@ -228,16 +243,14 @@ local function build_room(L)
   block(list, r.x1, y1, FLOOR, d.x1, y2, r.height, WALL)
   block(list, d.x2, y1, FLOOR, r.x2, y2, r.height, WALL)
   block(list, d.x1, y1, d.height, d.x2, y2, r.height, WALL)
-  -- Skirting along the walls and a frame around the doorway on both sides.
-  block(list, r.x1, r.y1, FLOOR, r.x2, r.y1 + 2, FLOOR + 10, TRIM, false)
+  block(list, r.x1, r.y1, FLOOR, r.x2, r.y1 + 2, FLOOR + 10, TRIM, false)  -- skirting
   block(list, r.x1, r.y1, FLOOR, r.x1 + 2, r.y2 - 3, FLOOR + 10, TRIM, false)
   block(list, r.x2 - 2, r.y1, FLOOR, r.x2, r.y2 - 3, FLOOR + 10, TRIM, false)
-  for _, y in ipairs({ { r.y2 - 5, r.y2 - 3 }, { L.wall_inner, L.wall_inner + 5 } }) do
+  for _, y in ipairs({ { r.y2 - 5, r.y2 - 3 }, { L.wall_inner, L.wall_inner + 5 } }) do   -- door frames
     block(list, d.x1 - 10, y[1], FLOOR, d.x1, y[2], d.height + 10, FRAME, false)
     block(list, d.x2, y[1], FLOOR, d.x2 + 10, y[2], d.height + 10, FRAME, false)
     block(list, d.x1 - 10, y[1], d.height, d.x2 + 10, y[2], d.height + 10, FRAME, false)
   end
-  -- Ceiling lamps: white panels, with lights under them if wanted.
   local w = r.x2 - r.x1
   local n = math.max(1, math.floor(w / 300 + 0.5))
   for i = 1, n do
@@ -255,6 +268,25 @@ local function build_room(L)
   end
   paint_office(L)
   paint_hall(L)
+end
+
+-- Before the purchase: a closed door on the hall side.
+local function build_door(L)
+  local list, d, face = {}, L.door, L.wall_inner
+  local function plate(depth, x1, z1, x2, z2, color) block(list, x1, face, z1, x2, face + depth, z2, color, false) end
+  plate(4, d.x1, FLOOR, d.x2, d.height, DOOR_WOOD)
+  plate(5, d.x1 - 10, FLOOR, d.x1, d.height + 10, FRAME)
+  plate(5, d.x2, FLOOR, d.x2 + 10, d.height + 10, FRAME)
+  plate(5, d.x1 - 10, d.height, d.x2 + 10, d.height + 10, FRAME)
+  plate(8, d.x2 - 22, 100, d.x2 - 8, 106, FRAME)            -- handle
+  return list
+end
+
+local function show_door(H, on)
+  if S.door and (not on or S.door.hall ~= H) then destroy(S.door.list); S.door = nil end
+  if not on or S.door or S.no_door then return end
+  local ok, r = pcall(build_door, H.layout)
+  if ok then S.door = { hall = H, list = r } else S.no_door = true; DCT.warn("no door: %s", tostring(r)) end
 end
 
 -- The doorway in the hall's collision -----------------------------------------------------------
@@ -286,8 +318,10 @@ local function open_wall(H)
       wall_box(H.loc, w.comp, d.x1, d.x2, w.y, w.hy, d.height, top),
     }
   end
-  for _, c in ipairs(H.parts) do if valid(c) and c:GetCollisionEnabled() == 0 then c:SetCollisionEnabled(3) end end
-  if w.comp:GetScaledBoxExtent().X > 2 then w.comp:SetBoxExtent({ X = 1, Y = w.hy, Z = 1 }, true) end
+  local changed = false
+  for _, c in ipairs(H.parts) do if valid(c) and c:GetCollisionEnabled() == 0 then c:SetCollisionEnabled(3); changed = true end end
+  if w.comp:GetScaledBoxExtent().X > 2 then w.comp:SetBoxExtent({ X = 1, Y = w.hy, Z = 1 }, true); changed = true end
+  return changed
 end
 
 local function close_wall(H)
@@ -295,165 +329,188 @@ local function close_wall(H)
   for _, c in ipairs(H.parts or {}) do if valid(c) then c:SetCollisionEnabled(0) end end
 end
 
--- Build rules -------------------------------------------------------------------------------------
+-- Build zone, grid and navigation ---------------------------------------------------------------
 
-local function allow_items(on)
-  local n = 0
-  for _, name in ipairs(ITEMS) do
-    local def = DCT.object("/Game/DCT/Data/DA_Build_" .. name .. ".DA_Build_" .. name)
-    if def then
-      n = n + 1
-      local keep = not on and SHARED[name] and DCT.is_loaded("OutdoorArea")
-      if not keep and DCT.get(def, "Placement.bIgnoreZones") ~= on then DCT.set(def, "Placement.bIgnoreZones", on) end
+local function zone_boxes()
+  local list = {}
+  for _, cn in ipairs({ "BaquBuildZone", "BaquBuildGrid" }) do
+    for _, a in ipairs(DCT.find_all(cn)) do if valid(a) and valid(a.Area) then list[#list + 1] = a.Area end end
+  end
+  return list
+end
+
+-- to = true: stretch the boxes south over the office; false: back to the hall. Only boxes whose south edge is
+-- where we expect are changed. Returns true if one was changed.
+local function stretch_zone(L, to)
+  local changed = false
+  for _, box in ipairs(zone_boxes()) do
+    local p, e, s = box:K2_GetComponentLocation(), box:GetScaledBoxExtent(), box:K2_GetComponentScale()
+    local south = p.Y - e.Y
+    local from_edge, to_edge = L.wall_inner, L.wall_inner - L.extend
+    if not to then from_edge, to_edge = to_edge, from_edge end
+    if math.abs(south - from_edge) < 1 then
+      local half = (p.Y + e.Y - to_edge) / 2
+      box:SetBoxExtent({ X = e.X / s.X, Y = half / s.Y, Z = e.Z / s.Z }, true)
+      box:K2_SetWorldLocation({ X = p.X, Y = to_edge + half, Z = p.Z }, false, {}, false)
+      changed = true
+    elseif to and math.abs(south - to_edge) >= 1 and not S.zone_warned then
+      S.zone_warned = true
+      DCT.warn("build zone ends at y %.0f, expected %.0f: left as it is", south, from_edge)
     end
+  end
+  return changed
+end
+
+-- The navigation mesh is rebuilt while playing, but only where the game says something changed. Switching
+-- collision off and on again says so (UE4SS can't reach the navigation system's own functions).
+local function refresh_nav(H)
+  local comps = { H.south.comp }
+  for _, c in ipairs(H.parts or {}) do comps[#comps + 1] = c end
+  for _, a in ipairs(S.actors) do pcall(function() comps[#comps + 1] = a.StaticMeshComponent end) end
+  local n = 0
+  for _, c in ipairs(comps) do
+    pcall(function()
+      local was = c:GetCollisionEnabled()
+      if was ~= 0 then c:SetCollisionEnabled(0); c:SetCollisionEnabled(was); n = n + 1 end
+    end)
   end
   return n
 end
 
--- The hall's layout, read once per hall and world, before the mod changes its wall.
-local function hall_info(loc)
-  local id = loc:GetFullName()
-  local H = S.halls[id]
-  if H then return H end
-  local walls = side_walls(loc)
-  local inside, thick = Layout.inside(walls)
-  if not inside then error(thick, 0) end
-  local L, why = Layout.compute(inside, thick)
-  if not L then error(why, 0) end
-  local south
-  for _, w in ipairs(walls) do if w.hx > w.hy and (not south or w.y < south.y) then south = w end end
-  H = { id = id, name = loc:GetFullName():match("[^.]+$"), loc = loc, layout = L,
-    south = { comp = south.comp, x = south.x, y = south.y, z = south.z, hx = south.hx, hy = south.hy, hz = south.hz } }
-  S.halls[id] = H
-  return H
-end
+-- Wall ports ----------------------------------------------------------------------------------------
 
--- Before the purchase: a closed door with a sign ---------------------------------------------------
-
-local function build_offer(H, host)
-  local list, L = {}, H.layout
-  local d, face = L.door, L.wall_inner
-  local function plate(depth, x1, z1, x2, z2, color) block(list, x1, face, z1, x2, face + depth, z2, color, false) end
-  local function write(text, zc, width, height, depth, color)
-    local boxes, dots = Letters.boxes(text)
-    local s = math.min(width / dots, height / 7)
-    local left, bottom = d.x - dots * s / 2, zc - 3.5 * s
-    for _, q in ipairs(boxes) do
-      plate(depth, left + q[1] * s, bottom + q[2] * s, left + (q[1] + q[3]) * s, bottom + (q[2] + q[4]) * s, color)
+-- Gives a placed distributor or switch at a port's place its socket on the office side. The game does not save
+-- added outputs, so this runs right after BeginPlay of every object, also while a save loads.
+local function give_socket(actor)
+  local ok, cn = pcall(function() return actor:GetClass():GetFName():ToString() end)
+  if not ok or not (cn:find("PowerDistributor3") or cn:find("NetworkSwitch3")) then return end
+  local p = actor:K2_GetActorLocation()
+  for _, L in pairs(all_layouts()) do
+    for _, port in ipairs(L.ports) do
+      if cn:find(port.name) and math.abs(p.X - port.x) < 1 and math.abs(p.Y - port.y) < 1 then
+        local n = DCT.ports.count(actor)
+        if n and n < 4 then DCT.ports.add(actor, 4, { at = { port.socket } }) end
+        return true
+      end
     end
   end
-  plate(4, d.x1, FLOOR, d.x2, d.height, DOOR_WOOD)
-  plate(5, d.x1 - 10, FLOOR, d.x1, d.height + 10, FRAME)
-  plate(5, d.x2, FLOOR, d.x2 + 10, d.height + 10, FRAME)
-  plate(5, d.x1 - 10, d.height, d.x2 + 10, d.height + 10, FRAME)
-  plate(8, d.x2 - 22, 100, d.x2 - 8, 106, FRAME)            -- handle
-  plate(3, d.x - 140, d.height + 25, d.x + 140, d.height + 135, PANEL)
-  write("OFFICE", d.height + 112, 200, 26, 4, SIGN_TEXT)
-  write(host and ("$" .. money(price)) or "HOST BUYS", d.height + 78, 220, 20, 4, { 0.9, 0.9, 0.9 })
-  write(host and ("PRESS " .. buy_key) or "", d.height + 45, 220, 20, 4, SIGN_TEXT)
-  return list
 end
 
-local function show_offer(H, on, host)
-  if S.offer and (not on or S.offer.hall ~= H) then destroy(S.offer.list); S.offer = nil end
-  if not on or S.offer or S.no_offer then return end
-  local ok, r = pcall(build_offer, H, host)
-  if ok then S.offer = { hall = H, list = r }; DCT.log("door and sign built in %s", H.name)
-  else S.no_offer = true; DCT.warn("no sign: %s", tostring(r)) end   -- the office can still be bought
+DCT.on_begin_play(give_socket)
+
+-- The game's answer to a build request: the reason if it refused.
+local last_build = nil
+DCT.hook("/Script/BaquBuild.BaquBuilderComponent:ClientBuildResult", function(_, ok, _, reason)
+  local r = ""
+  pcall(function() r = reason:get():ToString() end)
+  last_build = { ok = ok:get(), reason = r }
+end)
+
+local function port_at(port)
+  for _, a in ipairs(DCT.find_all("DCTDistributor")) do
+    local p = a:K2_GetActorLocation()
+    if a:GetClass():GetFName():ToString():find(port.name) and math.abs(p.X - port.x) < 1 and math.abs(p.Y - port.y) < 1 then return a end
+  end
 end
 
--- The ports: the game's own junctions, placed like the player would --------------------------------
-
+-- Asks the game to place both ports, like the player would in grid mode. They cost their normal price.
 local function place_ports(gs, pc, H)
-  local mark = PORTS_MARK .. H.name:gsub("_C_%d+$", "")
-  if has_mark(gs, mark) then return end
   local builder = pc:GetBuilder()
-  local yaw = math.rad(90) / 2                               -- turned to face into the hall
-  local placed = 0
-  for _, p in ipairs(H.layout.ports) do
-    local def = DCT.object("/Game/DCT/Data/DA_Build_" .. p.name .. ".DA_Build_" .. p.name)
-    if def then
-      local ok, e = pcall(function()
-        builder:ServerRequestPlace(def, { Rotation = { X = 0, Y = 0, Z = math.sin(yaw), W = math.cos(yaw) },
-          Translation = { X = p.x, Y = p.y, Z = FLOOR }, Scale3D = { X = 1, Y = 1, Z = 1 } }, 0, nil, nil, 0)
-      end)
-      if ok then placed = placed + 1 else DCT.warn("could not place %s: %s", p.name, tostring(e)) end
+  local sent = 0
+  for _, port in ipairs(H.layout.ports) do
+    if not port_at(port) then
+      local def = DCT.object("/Game/DCT/Data/DA_Build_" .. port.name .. ".DA_Build_" .. port.name)
+      if def then
+        builder:ServerRequestPlace(def, { Rotation = { X = 0, Y = 0, Z = 0, W = 1 },
+          Translation = { X = port.x, Y = port.y, Z = FLOOR }, Scale3D = { X = 1, Y = 1, Z = 1 } }, GRID_MODE, nil, nil, 0)
+        sent = sent + 1
+      end
     end
   end
-  add_mark(gs, mark)                                         -- once per hall, also if the player removes them later
-  DCT.log("asked the game to place %d ports in %s", placed, H.name)
+  DCT.after(1500, function()
+    if S.hall ~= H then return end
+    local placed = 0
+    for _, port in ipairs(H.layout.ports) do
+      local a = port_at(port)
+      if a then placed = placed + 1; give_socket(a) end
+    end
+    if placed == #H.layout.ports then
+      add_mark(gs, PORTS_MARK .. H.name)
+      DCT.log("wall ports ready in %s", H.name)
+    else
+      local why = last_build and last_build.reason ~= "" and last_build.reason or "unknown"
+      DCT.warn("only %d of %d wall ports could be placed in %s: %s", placed, #H.layout.ports, H.name, why)
+      toast("Office: the wall ports could not be placed (" .. why .. "). Clear the wall right of the door and load again.", true)
+    end
+  end)
+  DCT.log("asked the game to place %d wall ports in %s", sent, H.name)
 end
 
 -- Open and close --------------------------------------------------------------------------------
 
 local function close_all()
   destroy(S.actors); S.actors = {}
-  for _, H in pairs(S.halls) do close_wall(H) end
+  for _, H in pairs(S.halls) do
+    close_wall(H)
+    pcall(stretch_zone, H.layout, false)
+  end
   S.built = nil
-  if S.allowed then allow_items(false); S.allowed = nil end
 end
 
 local function open_all(H)
+  local changed = false
   if S.built ~= H then
     if S.built then close_all() end
     build_room(H.layout)
     S.built = H
+    changed = true
     DCT.log("office built behind %s, %d objects", H.name, #S.actors)
   end
-  open_wall(H)
-  if not S.allowed then S.allowed = allow_items(true); DCT.log("%d office items allowed in the office", S.allowed) end
+  if open_wall(H) then changed = true end
+  if stretch_zone(H.layout, true) then changed = true; DCT.log("build zone stretched over the office") end
+  if changed then
+    DCT.after(500, function() if S.built == H then DCT.log("navigation updated for %d parts", refresh_nav(H)) end end)
+  end
 end
 
 -- Buying ------------------------------------------------------------------------------------------
 
-local function say(text, seconds) S.message, S.message_until = { text = text }, os.clock() + seconds end
-
--- E is also the game's key for using things, so the door only counts while the player looks at it from close by.
-local function near_door(pc, H)
-  local L = H.layout
-  local pawn = pc.Pawn
-  if not valid(pawn) then return false end
-  local p = pawn:K2_GetActorLocation()
-  if p.Y < L.wall_inner or p.Y > L.wall_inner + 400 or math.abs(p.X - L.door.x) > 300 then return false end
-  local ok, hit = pcall(function()
-    local cam = pc.PlayerCameraManager
-    local c, r = cam:GetCameraLocation(), cam:GetCameraRotation()
-    local pitch, yaw = math.rad(r.Pitch), math.rad(r.Yaw)
-    local dx, dy, dz = math.cos(pitch) * math.cos(yaw), math.cos(pitch) * math.sin(yaw), math.sin(pitch)
-    if dy > -0.05 then return false end                      -- not facing the wall
-    local t = (L.wall_inner + 4 - c.Y) / dy
-    if t < 0 or t > 450 then return false end
-    local x, z = c.X + dx * t, c.Z + dz * t
-    return math.abs(x - L.door.x) < 150 and z > 0 and z < L.door.height + 140
-  end)
-  if ok then return hit end
-  return true
-end
-
 local function buy()
   local gs = current_game()
   if not gs or S.world ~= ready_world or S.failed or not S.hall then return end
-  local pc = current_player(gs)
-  if not pc or not is_host(gs) or has_mark(gs, MARK) or not near_door(pc, S.hall) then return end
-  if not gs:CanAfford(price) then return end
+  if not is_host(gs) or has_mark(gs, MARK) or not gs:CanAfford(price) then return end
   if os.clock() > S.confirm_until then S.confirm_until = os.clock() + 6; return end
   S.confirm_until = 0
-  show_offer(S.hall, false)
+  show_door(S.hall, false)
   -- Build first, then charge: nobody pays for an office that could not be built.
   local ok, e = pcall(open_all, S.hall)
   if ok and (price == 0 or gs:TrySpendMoney(price, LOCATION)) then
     if not add_mark(gs, MARK) then DCT.warn("the purchase could not be stored in the save") end
-    say("The office is yours. Come in!", 6)
+    toast("The office is yours. Its door is on the south wall.")
     DCT.log("bought for %d", price)
   else
     S.failed = true
     pcall(close_all)
     DCT.warn("office not built: %s", tostring(e))
-    say("The office could not be built. Nothing was charged.", 8)
+    toast("The office could not be built. Nothing was charged.", true)
   end
 end
 
-DCT.key(buy_key, buy)
+DCT.key("LEFT_MOUSE_BUTTON", function()
+  if Card.button_hovered() then buy() end
+end)
+
+local function card_state(gs, host, mine)
+  if mine then
+    return { meta = string.format("Yours. The door is on the south wall of the %s.", S.hall and S.hall.name:gsub("BP_DCT_Location_", "") or "hall") }
+  end
+  local meta = "A 9 x 7 m office behind the south wall of your hall, with power and data ports through the wall. " ..
+    "Furnish it with desks, workstations and sofas from the build menu."
+  if not host then return { meta = meta, button = "Host only", enabled = false } end
+  if not gs:CanAfford(price) then return { meta = meta, button = "Buy " .. money(price), enabled = false } end
+  if os.clock() < S.confirm_until then return { meta = meta, button = "Confirm " .. money(price), enabled = true } end
+  return { meta = meta, button = "Buy " .. money(price), enabled = true }
+end
 
 -- Main loop ----------------------------------------------------------------------------------------
 
@@ -461,35 +518,29 @@ local function tick()
   local gs = current_game()
   local id = gs and ready_world
   if id ~= S.world then reset(id); DCT.log("world: %s", tostring(id and id:match("[^.]+$"))) end
-  if not gs or S.failed then return end
+  if not gs then return end
   S.world_obj = gs:GetWorld()
   local host = is_host(gs)
-  if not host then return end                                -- guests: not supported yet
+  local mine = has_mark(gs, MARK)
+  local ok, e = pcall(Card.update, card_state(gs, host, mine))
+  if not ok and not S.card_warned then S.card_warned = true; DCT.warn("card: %s", tostring(e)) end
+  if not host or S.failed then return end                     -- guests: not supported yet
+  all_layouts()                                               -- read the halls before any wall is changed
   local loc = hall_in_use()
   if not loc then return end
   local H = hall_info(loc)
   if S.hall ~= H then S.hall = H; DCT.log("hall in use: %s, door at x %.0f", H.name, H.layout.door.x) end
-  local mine = has_mark(gs, MARK)
-  local pc = current_player(gs)
   if mine then
-    local ok, e = pcall(open_all, H)
-    if not ok then S.failed = true; pcall(close_all); error(e, 0) end   -- once, not twice a second
-    if cfg.ports and pc and S.ports_tried ~= H then
+    local ok2, e2 = pcall(open_all, H)
+    if not ok2 then S.failed = true; pcall(close_all); error(e2, 0) end   -- once, not twice a second
+    local pc = current_player(gs)
+    if cfg.ports and pc and S.ports_tried ~= H and not has_mark(gs, PORTS_MARK .. H.name) then
       S.ports_tried = H
-      local ok2, e2 = pcall(place_ports, gs, pc, H)
-      if not ok2 then DCT.warn("ports: %s", tostring(e2)) end
+      local ok3, e3 = pcall(place_ports, gs, pc, H)
+      if not ok3 then DCT.warn("ports: %s", tostring(e3)) end
     end
   end
-  show_offer(H, cfg.sign and not mine, host)
-  if not pc then return end
-  local msg
-  if os.clock() < S.message_until then msg = S.message
-  elseif not mine and near_door(pc, H) then
-    local cost = "$" .. money(price)
-    if not gs:CanAfford(price) then msg = { text = "Not enough money for the office", sub = cost }
-    else msg = { key = buy_key, text = os.clock() < S.confirm_until and "Confirm purchase" or "Buy office", sub = cost } end
-  end
-  Hint.show(pc, msg)
+  show_door(H, not mine)
 end
 
 DCT.every(500, function()
@@ -497,40 +548,56 @@ DCT.every(500, function()
   if not ok and S.error ~= e then S.error = e; DCT.warn("%s", tostring(e)) end
 end)
 
--- Tests (read-only) ----------------------------------------------------------------------------------
-
-DCT.test("layout: door where the player chose it in the Datacenter hall", function()
-  local hall, thick = Layout.inside({ { x = 1015, y = -200, hx = 15, hy = 1730 }, { x = -2015, y = -200, hx = 15, hy = 1730 },
-    { x = -500, y = 1515, hx = 1500, hy = 15 }, { x = -500, y = -1915, hx = 1500, hy = 15 } })
-  local L = Layout.compute(hall, thick)
-  assert(L.door.x == -1810, "door at " .. L.door.x)
-  assert(L.room.y2 == -1930 and L.room.x2 <= 1000, "room in the wrong place")
+-- A port that loaded before the halls were readable gets its socket here.
+DCT.on("game_ready", function()
+  DCT.after(2000, function()
+    for _, a in ipairs(DCT.find_all("DCTDistributor")) do pcall(give_socket, a) end
+  end)
 end)
 
-DCT.test("layout: room stays west of the east wall in the Garage", function()
-  local hall, thick = Layout.inside({ { x = 1015, y = -200, hx = 15, hy = 480 }, { x = 285, y = -200, hx = 15, hy = 480 },
-    { x = 650, y = 265, hx = 350, hy = 15 }, { x = 650, y = -665, hx = 350, hy = 15 } })
-  local L = Layout.compute(hall, thick)
-  assert(L.room.x2 == 1000 and L.ports[2].x + 50 < 1000, "too far east")
+-- Tests (read-only) ----------------------------------------------------------------------------------
+
+local DATACENTER = { { x = 1015, y = -200, hx = 15, hy = 1730 }, { x = -2015, y = -200, hx = 15, hy = 1730 },
+  { x = -500, y = 1515, hx = 1500, hy = 15 }, { x = -500, y = -1915, hx = 1500, hy = 15 } }
+local GARAGE = { { x = 1015, y = -200, hx = 15, hy = 480 }, { x = 285, y = -200, hx = 15, hy = 480 },
+  { x = 650, y = 265, hx = 350, hy = 15 }, { x = 650, y = -665, hx = 350, hy = 15 } }
+
+DCT.test("layout: door where the player chose it in the Datacenter hall", function()
+  local L = Layout.compute(Layout.inside(DATACENTER))
+  assert(L.door.x == -1810, "door at " .. L.door.x)
+  assert(L.room.y2 == -1930 and L.room.x2 <= 1000, "room in the wrong place")
+  assert(L.extend % 50 == 0 and L.extend >= 730, "zone stretch " .. L.extend)
+end)
+
+DCT.test("layout: ports on the grid and through the wall in the Garage", function()
+  local L = Layout.compute(Layout.inside(GARAGE))
+  for _, p in ipairs(L.ports) do
+    assert((p.x - L.hall.west) % 25 == 0, p.name .. " x not on a whole cell: " .. p.x)
+    assert((p.y - L.hall.south) % 25 == 12.5, p.name .. " y not on a half cell: " .. p.y)
+    assert(p.y + p.socket.y < L.wall_outer, p.name .. " socket not on the office side")
+    assert(p.x + 30 < L.room.x2, p.name .. " outside the room")
+  end
+  assert(L.ports[1].x - 30 > L.door.x2, "port in the doorway")
 end)
 
 DCT.test("hall in use and its south wall readable", function()
   local loc = hall_in_use()
   assert(loc, "no hall in use")
-  local inside, thick = Layout.inside(side_walls(loc))
-  assert(inside, thick)
-  local L = Layout.compute(inside, thick)
-  return string.format("%s: door at x %.0f, room x %.0f..%.0f y %.0f..%.0f", loc:GetFullName():match("[^.]+$"),
+  local L = all_layouts()[short_name(loc)]
+  assert(L, "no layout for " .. short_name(loc))
+  return string.format("%s: door at x %.0f, room x %.0f..%.0f y %.0f..%.0f", short_name(loc),
     L.door.x, L.room.x1, L.room.x2, L.room.y1, L.room.y2)
 end)
 
-DCT.test("save marks and office items readable", function()
+DCT.test("save marks, port items and Locations page readable", function()
   local gs = DCT.game_state()
   assert(gs, "no game")
   local n = 0
   gs:GetProgression().XPMarks:ForEach(function() n = n + 1 end)
-  local found = 0
-  for _, name in ipairs(ITEMS) do if DCT.object("/Game/DCT/Data/DA_Build_" .. name .. ".DA_Build_" .. name) then found = found + 1 end end
-  assert(found == #ITEMS, string.format("%d of %d office items found", found, #ITEMS))
+  for _, name in ipairs({ "PowerDistributor3", "NetworkSwitch3" }) do
+    assert(DCT.object("/Game/DCT/Data/DA_Build_" .. name .. ".DA_Build_" .. name), name .. " not found")
+  end
+  assert(#(FindAllOf("DCTLocationsPageWidget") or {}) > 0, "no Locations page")
+  assert(#zone_boxes() == 2, "build zone and grid not found")
   return string.format("%d marks, office bought: %s", n, tostring(has_mark(gs, MARK)))
 end)

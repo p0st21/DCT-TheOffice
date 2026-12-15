@@ -12,8 +12,13 @@ Layout.ROOM_WIDTH = 900    -- along the wall
 Layout.ROOM_DEPTH = 700    -- away from the hall
 Layout.ROOM_HEIGHT = 300
 Layout.EAST_LIMIT = 1000   -- inner face of the shared east wall
-Layout.PORT_GAP = 110      -- between the two ports, middle to middle
-Layout.PORT_OUT = 60       -- from the wall into the hall
+-- Wall ports: a 3-way distributor or switch against the hall side of the wall (59 x 72 cm, measured), with one extra
+-- output on the office side. The game wants them on whole grid cells along x and half cells along y.
+Layout.PORT_FIRST = 50     -- from the door's east edge to the first port's middle
+Layout.PORT_GAP = 75       -- between the two ports, middle to middle
+Layout.PORT_OUT = 37.5     -- from the wall's hall face to the port's middle
+Layout.SOCKET_HEIGHT = 35  -- of the office-side socket above the floor
+Layout.CELL = 25           -- the game's build grid
 
 -- walls: list of { x, y, hx, hy } (middle and half size of each side wall's box, seen from above).
 -- Returns the hall's inside { west, east, south, north } and the south wall's thickness, or nil and a reason.
@@ -41,18 +46,25 @@ function Layout.compute(hall, thick)
   local x2 = math.min(hall.west + L.ROOM_WIDTH, hall.east, L.EAST_LIMIT)
   if x2 - x1 < 2 * L.DOOR_OFFSET then return nil, "hall too narrow" end
   local y2 = hall.south - thick                           -- outer face of the south wall
+  -- The game's build zone and grid cover the hall. They are stretched over the office by whole cells, so
+  -- everything already built stays on the grid.
+  local extend = math.ceil((thick + L.ROOM_DEPTH) / (2 * L.CELL)) * 2 * L.CELL
   local o = {
     hall = hall,
     wall_inner = hall.south,                              -- the hall side of the south wall
     wall_outer = y2,
+    extend = extend,
     door = { x = door_x, x1 = door_x - L.DOOR_HALF, x2 = door_x + L.DOOR_HALF, height = L.DOOR_HEIGHT },
     room = { x1 = x1, x2 = x2, y1 = y2 - L.ROOM_DEPTH, y2 = y2, height = L.ROOM_HEIGHT },
-    -- To the right of the door, seen from the hall (facing the wall, i.e. south, right is east).
-    ports = {
-      { name = "PowerJunction", x = door_x + L.DOOR_HALF + 80, y = hall.south + L.PORT_OUT },
-      { name = "NetworkJunction", x = door_x + L.DOOR_HALF + 80 + L.PORT_GAP, y = hall.south + L.PORT_OUT },
-    },
+    ports = {},
   }
+  -- East of the door, seen from the office: where the player marked them. Each socket goes straight through the wall.
+  for i, name in ipairs({ "PowerDistributor3", "NetworkSwitch3" }) do
+    local x = door_x + L.DOOR_HALF + L.PORT_FIRST + (i - 1) * L.PORT_GAP
+    local y = hall.south + L.PORT_OUT
+    o.ports[i] = { name = name, x = x, y = y,
+      socket = { x = 0, y = (y2 - 3) - y, z = L.SOCKET_HEIGHT } }   -- relative to the port, on the office face
+  end
   return o
 end
 

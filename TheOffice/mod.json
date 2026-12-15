@@ -3,20 +3,16 @@
   "name": "The Office",
   "version": "0.1.0",
   "author": "p0st21",
-  "description": "Buy an office room behind the south wall of your hall, with a power and a data port next to its door, and furnish it with the game's desks, workstations and sofas.",
+  "description": "Buy an office room behind the south wall of your hall in the Locations tab, with power and data sockets through the wall, and furnish it with the game's desks, workstations and sofas.",
   "min_modkit": "0.6.1",
   "multiplayer": "host_only",
   "settings": [
     { "key": "price", "type": "number", "default": 2500000, "min": 0, "max": 100000000, "step": 100000, "unit": "$",
       "label": { "en": "Price of the office" } },
-    { "key": "buy_key", "type": "key", "default": "E",
-      "label": { "en": "Key: buy" } },
     { "key": "lights", "type": "bool", "default": true,
       "label": { "en": "Ceiling lights in the office" } },
     { "key": "ports", "type": "bool", "default": true,
-      "label": { "en": "Place a power and a data port next to the door" },
-      "help": { "en": "The game's own Power junction and Network junction, placed once per hall. They cost their normal price." } },
-    { "key": "sign", "type": "bool", "default": true,
-      "label": { "en": "Door and sign before buying" } }
+      "label": { "en": "Power and data sockets through the wall" },
+      "help": { "en": "The game's own 3-way Power distributor and Network switch, placed once per hall next to the door, each with a socket on the office side. They cost their normal price." } }
   ]
 }
