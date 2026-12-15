@@ -1,0 +1,116 @@
+# The Office
+
+A mod for **DataCenter Tycoon** that lets you buy an office room behind the south wall of your hall. Walk in through
+a real doorway, run power and data through the wall, and furnish it with the game's own desks, workstations, chairs,
+sofas and plants.
+
+> Unofficial community mod. Not affiliated with or endorsed by the developer of DataCenter Tycoon.
+
+## What you get
+
+- **An office room**, 9 x 7 m, behind the south wall of the hall you play in, with carpet, walls, a ceiling and
+  ceiling lights. The door is on the south wall, 1.9 m from the west corner.
+- **A 90 x 210 cm doorway** with a wooden frame. By default it shows a **live view** of the other side: from the hall
+  you see into the office, and from the office you see into the hall.
+- **Power and data through the wall:** a power socket and a data socket on the hall wall next to the door, and the
+  matching sockets on the office side. Plug your hall's power and network in on one side and cable your
+  workstations on the other.
+- **Building inside:** everything the build menu offers can be placed in the office as in the hall. Workstations
+  work too: staff can walk in.
+
+## Requirements
+
+- DataCenter Tycoon (Windows, Steam)
+- [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS/releases) 4.0.0 or newer
+- [DCT ModKit](https://github.com/MajinBarx/DCTModKit) 0.6.1 or newer
+
+The [DCT Launcher](https://github.com/MajinBarx/DCT-Launcher) can install UE4SS and the DCT ModKit for you.
+
+## Installation
+
+### With the DCT Launcher (easiest)
+
+1. Download `DCT-Launcher.exe` from the [DCT Launcher releases](https://github.com/MajinBarx/DCT-Launcher/releases)
+   and start it. It needs no installation.
+2. Choose **Install mod support**. This installs UE4SS and the DCT ModKit.
+3. Download `TheOffice-v<version>.zip` from this repository's [releases](https://github.com/p0st21/DCT-TheOffice/releases)
+   and drop the ZIP into the launcher's window.
+4. Start the game.
+
+The launcher can also turn the mod off, remove it, and change its settings. It is a separate community project; see
+its README for details.
+
+### By hand
+
+1. Install UE4SS and DCT ModKit (see the [DCT ModKit README](https://github.com/MajinBarx/DCTModKit#installation)).
+2. Unzip the release ZIP and copy the `TheOffice` folder into the `DCTMods` folder of the game:
+   ```
+   DataCenter Tycoon/
+     DCTMods/
+       TheOffice/
+         mod.json
+         main.lua
+         ...
+   ```
+3. Start the game. Mods load when the game starts, not when a save is loaded.
+
+## How to use it
+
+1. Open the **Company** menu and go to **Locations**. Below **Milestones** there is an **Office** card.
+2. Click **Buy** and then **Confirm** within a few seconds. The money is only taken if the office could be built.
+3. The closed door on the south wall of your hall opens into the office.
+4. The power and data sockets appear on the wall next to the door (they are the game's own 3-way Power distributor
+   and 3-way Network switch, so they cost their normal price). Feed them from your hall, then run cables from the
+   sockets on the office side.
+5. Build in the office with the game's normal build mode.
+
+On the Office card, the button **Live view: on / off** switches the live view. When it is off, the doorway has a
+wooden door that you walk through.
+
+## Settings
+
+In the DCT Launcher, or in `DCTMods/TheOffice/config.json`:
+
+| Setting | Default | |
+|---|---|---|
+| Price of the office | $2,500,000 | |
+| Doorway | Live view | **Live view** or **Door**. The Office card switches it too |
+| Ceiling lights in the office | on | |
+| Power and data sockets through the wall | on | Placed once per hall |
+
+## Good to know
+
+- **Back up your saves.** The game saves the purchase and everything you build in the office, but not the room
+  itself: the mod builds the room again each time a save loads. Without the mod, the things you built in the office
+  are still in the save but stand outside the hall, and the wall sockets turn back into normal distributor and switch
+  boxes on the hall floor.
+- The two socket boxes are hidden but still take up their spot on the hall floor next to the door, about 60 x 70 cm
+  each, so you can't build right there.
+- The live view costs a little frame rate. It only runs while you are within 15 m of the door and facing it. If you
+  want none of it, switch it off.
+- The doorway is drawn by the mod: the hall's own wall is one 3D model that can't be cut, so the live view shows the
+  other side on a panel in the opening.
+
+## Tested
+
+In single player, in the **Garage** hall: buying, the room, the doorway with live view and door, building
+workstations inside (staff can reach them), the wall sockets carrying power and network, and loading the save
+again.
+
+Not tested yet: the Warehouse, Logistics and Datacenter halls, moving to a bigger hall after buying, and co-op.
+
+## Co-op
+
+Not supported yet. The mod only does something for the host (or in single player); other players don't see the
+room.
+
+## Credits
+
+- The purchase stored in the save, the way the wall's collision is opened and the room built from simple shapes come
+  from [Outdoor Area](https://github.com/ModworksDCT/DCT-OutdoorArea) by MajinBarx (MIT License).
+- The idea of a card on the Locations page comes from [DCT Second Floor](https://github.com/TheBeepBoop/DCT-Second-Floor)
+  by TheBeepBoop.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

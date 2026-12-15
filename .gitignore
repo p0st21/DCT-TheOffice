@@ -2,3 +2,5 @@
 /DCTModKit/
 # Machine-specific MCP config (points at the local game install)
 /.mcp.json
+# Local Claude Code notes
+/CLAUDE.md
