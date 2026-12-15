@@ -14,19 +14,21 @@
 -- Single player / host only: guests in co-op do not get the room.
 local Layout = require("layout")
 local Card = require("card")
+local Portal = require("portal")
 
-local cfg = DCT.config({ price = 2500000, lights = true, ports = true })
+local cfg = DCT.config({ price = 2500000, lights = true, ports = true, doorway = "live" })
 local price = math.floor(math.max(0, tonumber(cfg.price) or 2500000))
+local live_view = cfg.doorway ~= "door"
 
 local MARK = "Mod_TheOffice"                  -- in the save's list of XP marks: the office is bought
 local PORTS_MARK = "Mod_TheOffice_WallPorts_" -- .. hall: the ports were placed in this hall
 local LOCATION = 7                            -- EDCTFinanceCategory::Location, the same as buying a hall
 local FLOOR = 0.6                             -- floor height of the halls
-local EYE, DISTANCE = 165, 300                -- for the painted views in the doorway
 local GRID_MODE = 1                           -- EBaquPlacementMode::Grid: the ports refuse free placement
 
 local CARPET, WALL, CEILING, TRIM = { 0.10, 0.12, 0.16 }, { 0.55, 0.55, 0.52 }, { 0.62, 0.62, 0.62 }, { 0.08, 0.08, 0.09 }
-local DOOR_WOOD, FRAME, LAMP = { 0.30, 0.18, 0.09 }, { 0.75, 0.75, 0.75 }, { 1, 1, 0.95 }
+local DOOR_WOOD, FRAME, LINING, LAMP = { 0.30, 0.18, 0.09 }, { 0.36, 0.22, 0.12 }, { 0.42, 0.27, 0.15 }, { 1, 1, 0.95 }
+local ARCHITRAVE, OVERLAP = 8, 1          -- width of the wooden frame around the door; it covers the opening's edge by 1 cm
 
 local function valid(o)
   if o == nil then return false end
@@ -184,46 +186,75 @@ local function destroy(list)
   for _, a in ipairs(list or {}) do if valid(a) then a:K2_DestroyActor() end end
 end
 
--- Painted views in the doorway ---------------------------------------------------------------
--- Flat boxes in the doorway, drawn as an eye 1.65 m high and 3 m in front of the door would see what lies behind.
--- face: y of the wall face; toward: +1 if the viewer is at larger y (the hall), -1 if at smaller y (the office).
+-- The doorway -------------------------------------------------------------------------------
+-- A 90 x 210 cm opening with a wooden frame on both faces, wooden lining through the wall and a threshold.
+-- The hall's own wall stays drawn in the opening, so each face shows either a live view of the other side
+-- (portal.lua) or a closed-looking door leaf that the player walks through.
 
-local function painter(list, L, face, toward)
-  local d = L.door
-  local function rect(layer, x1, z1, x2, z2, color)       -- higher layers lie in front
-    local front = face + toward * layer * 0.6
-    local back = face - toward * (3 - layer * 0.5)          -- no two layers share a plane, or they flicker
-    block(list, math.max(x1, d.x1), math.min(front, back), math.max(z1, FLOOR),
-      math.min(x2, d.x2), math.max(front, back), math.min(z2, d.height), color, false)
-  end
-  local function seen(depth)                               -- where something at this depth appears on the door
-    local f = DISTANCE / (DISTANCE + depth)
-    return function(z) return EYE + (z - EYE) * f end, function(x) return d.x + (x - d.x) * f end
-  end
-  return rect, seen
+local OFFICE_FACE_GAP = 3                  -- the office's own wall in front of the hall wall's outer face
+
+-- A wooden frame on a wall face. face: y of the face; out: +1 if it sticks out toward larger y.
+local function architrave(list, d, face, out)
+  local y1, y2 = face, face + 4 * out
+  if y1 > y2 then y1, y2 = y2, y1 end
+  local a, i = ARCHITRAVE, OVERLAP
+  block(list, d.x1 - a + i, y1, FLOOR, d.x1 + i, y2, d.height + i, FRAME, false)
+  block(list, d.x2 - i, y1, FLOOR, d.x2 + a - i, y2, d.height + i, FRAME, false)
+  block(list, d.x1 - a + i, y1, d.height - i, d.x2 + a - i, y2, d.height + a - i, FRAME, false)
 end
 
-local function paint_office(L)                             -- seen from the hall: carpet, walls, ceiling, a lamp
-  local r, d = L.room, L.door
-  local rect, seen = painter(S.actors, L, L.wall_inner + 4, 1)
-  local zb, xb = seen(r.y2 - r.y1 + (L.wall_inner - L.wall_outer))
-  rect(0, d.x1, FLOOR, d.x2, d.height, WALL)
-  rect(1, d.x1, FLOOR, d.x2, zb(FLOOR), CARPET)
-  rect(1, d.x1, zb(r.height), d.x2, d.height, CEILING)
-  rect(2, xb(r.x1), zb(FLOOR), xb(r.x2), zb(r.height), { 0.6, 0.6, 0.57 })
-  rect(3, xb(r.x1), zb(FLOOR), xb(r.x2), zb(FLOOR + 10), TRIM)
-  local zl = seen((r.y2 - r.y1) / 2)
-  rect(3, d.x - 20, zl(r.height) - 4, d.x + 20, zl(r.height), LAMP)
+-- A door leaf in front of a wall face, with a handle on the viewer's right. No collision: it can be walked through.
+local function leaf(list, d, face, out)
+  local y1, y2 = face, face + 2 * out
+  if y1 > y2 then y1, y2 = y2, y1 end
+  block(list, d.x1, y1, FLOOR, d.x2, y2, d.height, DOOR_WOOD, false)
+  local hx = out > 0 and d.x2 - 15 or d.x1 + 5             -- the viewer's right: +X from the hall, -X from the office
+  local hy1, hy2 = face + 2 * out, face + 6 * out
+  if hy1 > hy2 then hy1, hy2 = hy2, hy1 end
+  block(list, hx, hy1, 100, hx + 10, hy2, 104, { 0.75, 0.75, 0.75 }, false)
 end
 
-local function paint_hall(L)                               -- seen from the office: hall floor, far wall, light strip
-  local rect, seen = painter(S.actors, L, L.wall_outer - 4, -1)
-  local d = L.door
-  local z = seen(L.hall.north - L.hall.south)
-  rect(0, d.x1, FLOOR, d.x2, d.height, { 0.05, 0.06, 0.10 })
-  rect(1, d.x1, FLOOR, d.x2, z(0), { 0.38, 0.28, 0.39 })    -- colours as in OutdoorArea's view of the hall
-  rect(1, d.x1, z(0), d.x2, z(430), { 0.13, 0.13, 0.22 })
-  rect(2, d.x1, z(60), d.x2, z(60) + 2, { 0.6, 1, 1 })
+-- Components the hall-side camera leaves out: every hall's model and the level's ground. They lie between the
+-- player in the hall and the office.
+local function hall_models()
+  local list = {}
+  for _, loc in ipairs(DCT.find_all("DCTLocation")) do if valid(loc.Shell) then list[#list + 1] = loc.Shell end end
+  for _, c in ipairs(DCT.find_all("StaticMeshComponent")) do
+    local ok, owner = pcall(function() return c:GetOwner():GetFName():ToString() end)
+    if ok and owner == "floor_0" then list[#list + 1] = c end
+  end
+  return list
+end
+
+local function build_doorway(L)
+  local list, d = S.actors, L.door
+  local office_face = L.wall_outer - OFFICE_FACE_GAP
+  -- Lining through the wall, and a threshold on the floor.
+  block(list, d.x1 - 3, office_face, FLOOR, d.x1, L.wall_inner, d.height, LINING, false)
+  block(list, d.x2, office_face, FLOOR, d.x2 + 3, L.wall_inner, d.height, LINING, false)
+  block(list, d.x1 - 3, office_face, d.height, d.x2 + 3, L.wall_inner, d.height + 3, LINING, false)
+  block(list, d.x1, office_face, FLOOR, d.x2, L.wall_inner, FLOOR + 0.8, LINING, false)
+  architrave(list, d, L.wall_inner, 1)
+  architrave(list, d, office_face, -1)
+  S.views = nil
+  if live_view then
+    local door = { x1 = d.x1, x2 = d.x2, z1 = FLOOR, z2 = d.height }
+    local ok, e = pcall(function()
+      S.views = {
+        -- From the hall: the panel just in front of the hall's wall; the cut just behind that wall's face.
+        Portal.create({ world = S.world_obj, door = door, side = 1, plane = L.wall_inner + 2, cut = L.wall_inner - 0.5,
+          view = 2000, hide = hall_models(), list = list, pixels = 1024 }),
+        -- From the office: the hall model is what we want to see, so only its outer face is cut away.
+        Portal.create({ world = S.world_obj, door = door, side = -1, plane = office_face - 1, cut = L.wall_outer + 1,
+          view = 6000, list = list, pixels = 1024 }),
+      }
+    end)
+    if not ok then S.views = nil; DCT.warn("no live view, using doors: %s", tostring(e)) end
+  end
+  if not S.views then
+    leaf(list, d, L.wall_inner, 1)
+    leaf(list, d, office_face, -1)
+  end
 end
 
 -- The room ------------------------------------------------------------------------------------
@@ -232,7 +263,8 @@ local function build_room(L)
   local list, r, d = S.actors, L.room, L.door
   local t = 15                                              -- thickness of the office's own walls
   -- Not movable: in co-op the game sends positions relative to a movable floor (see OutdoorArea).
-  local floor = block(list, r.x1 - t, r.y1 - t, FLOOR - 20, r.x2 + t, r.y2, FLOOR, CARPET)
+  -- It reaches through the doorway to the hall's wall face, so the live view never looks under a floor edge.
+  local floor = block(list, r.x1 - t, r.y1 - t, FLOOR - 20, r.x2 + t, L.wall_inner, FLOOR, CARPET)
   floor.StaticMeshComponent:SetMobility(1)
   block(list, r.x1 - t, r.y1 - t, r.height, r.x2 + t, r.y2, r.height + t, CEILING)
   block(list, r.x1 - t, r.y1 - t, FLOOR, r.x1, r.y2, r.height, WALL)      -- west
@@ -246,11 +278,6 @@ local function build_room(L)
   block(list, r.x1, r.y1, FLOOR, r.x2, r.y1 + 2, FLOOR + 10, TRIM, false)  -- skirting
   block(list, r.x1, r.y1, FLOOR, r.x1 + 2, r.y2 - 3, FLOOR + 10, TRIM, false)
   block(list, r.x2 - 2, r.y1, FLOOR, r.x2, r.y2 - 3, FLOOR + 10, TRIM, false)
-  for _, y in ipairs({ { r.y2 - 5, r.y2 - 3 }, { L.wall_inner, L.wall_inner + 5 } }) do   -- door frames
-    block(list, d.x1 - 10, y[1], FLOOR, d.x1, y[2], d.height + 10, FRAME, false)
-    block(list, d.x2, y[1], FLOOR, d.x2 + 10, y[2], d.height + 10, FRAME, false)
-    block(list, d.x1 - 10, y[1], d.height, d.x2 + 10, y[2], d.height + 10, FRAME, false)
-  end
   local w = r.x2 - r.x1
   local n = math.max(1, math.floor(w / 300 + 0.5))
   for i = 1, n do
@@ -266,19 +293,14 @@ local function build_room(L)
       end
     end
   end
-  paint_office(L)
-  paint_hall(L)
+  build_doorway(L)
 end
 
 -- Before the purchase: a closed door on the hall side.
 local function build_door(L)
-  local list, d, face = {}, L.door, L.wall_inner
-  local function plate(depth, x1, z1, x2, z2, color) block(list, x1, face, z1, x2, face + depth, z2, color, false) end
-  plate(4, d.x1, FLOOR, d.x2, d.height, DOOR_WOOD)
-  plate(5, d.x1 - 10, FLOOR, d.x1, d.height + 10, FRAME)
-  plate(5, d.x2, FLOOR, d.x2 + 10, d.height + 10, FRAME)
-  plate(5, d.x1 - 10, d.height, d.x2 + 10, d.height + 10, FRAME)
-  plate(8, d.x2 - 22, 100, d.x2 - 8, 106, FRAME)            -- handle
+  local list = {}
+  architrave(list, L.door, L.wall_inner, 1)
+  leaf(list, L.door, L.wall_inner, 1)
   return list
 end
 
@@ -379,8 +401,39 @@ end
 
 -- Wall ports ----------------------------------------------------------------------------------------
 
--- Gives a placed distributor or switch at a port's place its socket on the office side. The game does not save
--- added outputs, so this runs right after BeginPlay of every object, also while a save loads.
+-- What of a port stays visible: its input on the hall's wall and the added output on the office's wall.
+local PORT_BODY = { ArtMesh = true, StatusLed = true, StatusText = true, ScreenBezel = true, Screen = true,
+  Strip = true, Stripe = true, StackCollar = true }
+
+local function yaw_of(c, yaw) c:K2_SetWorldRotation({ Pitch = 0, Yaw = yaw, Roll = 0 }, false, {}, false) end
+
+-- Hides the box, moves its input onto the hall's wall facing the hall, hides its own outputs and turns the
+-- office-side output to face the office. Nothing of this is saved, so it runs again after every load.
+local function dress_port(actor, port)
+  local root = actor:K2_GetRootComponent()
+  for i = 0, root:GetNumChildrenComponents() - 1 do
+    local c = root:GetChildComponent(i)
+    if valid(c) and PORT_BODY[c:GetFName():ToString()] then
+      c:SetVisibility(false, true)
+      pcall(function() c:SetCollisionEnabled(0) end)
+    end
+  end
+  local n = actor.OutletPorts:GetArrayNum()
+  actor.OutletPorts:ForEach(function(k, v)
+    local out = v:get()
+    if k < n then                                           -- the box's own outputs: hidden and not pluggable
+      out:SetVisibility(false, true)
+      for j = 0, out:GetNumChildrenComponents() - 1 do pcall(function() out:GetChildComponent(j):SetCollisionEnabled(0) end) end
+    else
+      yaw_of(out, -90)
+    end
+  end)
+  actor.InputPort:K2_SetRelativeLocation({ X = 0, Y = -Layout.PORT_OUT + 1.5, Z = Layout.SOCKET_HEIGHT }, false, {}, false)
+  yaw_of(actor.InputPort, 90)
+end
+
+-- Gives a placed distributor or switch at a port's place its socket on the office side and dresses it. The game
+-- does not save added outputs, so this runs right after BeginPlay of every object, also while a save loads.
 local function give_socket(actor)
   local ok, cn = pcall(function() return actor:GetClass():GetFName():ToString() end)
   if not ok or not (cn:find("PowerDistributor3") or cn:find("NetworkSwitch3")) then return end
@@ -390,6 +443,10 @@ local function give_socket(actor)
       if cn:find(port.name) and math.abs(p.X - port.x) < 1 and math.abs(p.Y - port.y) < 1 then
         local n = DCT.ports.count(actor)
         if n and n < 4 then DCT.ports.add(actor, 4, { at = { port.socket } }) end
+        if DCT.ports.count(actor) == 4 then
+          local ok2, e = pcall(dress_port, actor, port)
+          if not ok2 then DCT.warn("port not dressed: %s", tostring(e)) end
+        end
         return true
       end
     end
@@ -449,7 +506,7 @@ end
 -- Open and close --------------------------------------------------------------------------------
 
 local function close_all()
-  destroy(S.actors); S.actors = {}
+  destroy(S.actors); S.actors, S.views = {}, nil
   for _, H in pairs(S.halls) do
     close_wall(H)
     pcall(stretch_zone, H.layout, false)
@@ -534,6 +591,7 @@ local function tick()
     local ok2, e2 = pcall(open_all, H)
     if not ok2 then S.failed = true; pcall(close_all); error(e2, 0) end   -- once, not twice a second
     local pc = current_player(gs)
+    S.pc = pc
     if cfg.ports and pc and S.ports_tried ~= H and not has_mark(gs, PORTS_MARK .. H.name) then
       S.ports_tried = H
       local ok3, e3 = pcall(place_ports, gs, pc, H)
@@ -546,6 +604,20 @@ end
 DCT.every(500, function()
   local ok, e = pcall(tick)
   if not ok and S.error ~= e then S.error = e; DCT.warn("%s", tostring(e)) end
+end)
+
+-- The live view follows the player's eye every frame.
+DCT.every(1, function()
+  if not S.views or not S.built then return end
+  local ok, e = pcall(function()
+    local pc = S.pc
+    if not valid(pc) then return end
+    local cam = pc.PlayerCameraManager
+    local r = cam:GetCameraRotation()
+    local yaw = math.rad(r.Yaw)
+    Portal.update(S.views, cam:GetCameraLocation(), { X = math.cos(yaw), Y = math.sin(yaw) })
+  end)
+  if not ok and S.view_error ~= e then S.view_error = e; DCT.warn("live view: %s", tostring(e)) end
 end)
 
 -- A port that loaded before the halls were readable gets its socket here.

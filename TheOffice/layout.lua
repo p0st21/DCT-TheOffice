@@ -6,15 +6,15 @@
 local Layout = {}
 
 Layout.DOOR_OFFSET = 190   -- from the inner face of the west wall to the middle of the door
-Layout.DOOR_HALF = 60      -- half the width of the door
-Layout.DOOR_HEIGHT = 220
+Layout.DOOR_HALF = 45      -- half the width of the door: a 90 cm office door
+Layout.DOOR_HEIGHT = 210
 Layout.ROOM_WIDTH = 900    -- along the wall
 Layout.ROOM_DEPTH = 700    -- away from the hall
 Layout.ROOM_HEIGHT = 300
 Layout.EAST_LIMIT = 1000   -- inner face of the shared east wall
 -- Wall ports: a 3-way distributor or switch against the hall side of the wall (59 x 72 cm, measured), with one extra
 -- output on the office side. The game wants them on whole grid cells along x and half cells along y.
-Layout.PORT_FIRST = 50     -- from the door's east edge to the first port's middle
+Layout.PORT_START = 300    -- from the inner face of the west wall to the first port's middle (whole cells)
 Layout.PORT_GAP = 75       -- between the two ports, middle to middle
 Layout.PORT_OUT = 37.5     -- from the wall's hall face to the port's middle
 Layout.SOCKET_HEIGHT = 35  -- of the office-side socket above the floor
@@ -60,7 +60,7 @@ function Layout.compute(hall, thick)
   }
   -- East of the door, seen from the office: where the player marked them. Each socket goes straight through the wall.
   for i, name in ipairs({ "PowerDistributor3", "NetworkSwitch3" }) do
-    local x = door_x + L.DOOR_HALF + L.PORT_FIRST + (i - 1) * L.PORT_GAP
+    local x = hall.west + L.PORT_START + (i - 1) * L.PORT_GAP
     local y = hall.south + L.PORT_OUT
     o.ports[i] = { name = name, x = x, y = y,
       socket = { x = 0, y = (y2 - 3) - y, z = L.SOCKET_HEIGHT } }   -- relative to the port, on the office face

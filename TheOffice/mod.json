@@ -9,6 +9,10 @@
   "settings": [
     { "key": "price", "type": "number", "default": 2500000, "min": 0, "max": 100000000, "step": 100000, "unit": "$",
       "label": { "en": "Price of the office" } },
+    { "key": "doorway", "type": "choice", "default": "live",
+      "label": { "en": "Doorway" },
+      "help": { "en": "Live view: see into the office from the hall and back, like a real opening (costs a little frame rate near the door). Door: a closed-looking door you walk through." },
+      "options": [ { "value": "live", "label": { "en": "Live view" } }, { "value": "door", "label": { "en": "Door" } } ] },
     { "key": "lights", "type": "bool", "default": true,
       "label": { "en": "Ceiling lights in the office" } },
     { "key": "ports", "type": "bool", "default": true,
