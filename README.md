@@ -28,6 +28,10 @@ sofas and plants.
   workstations on the other.
 - **Building inside:** everything the build menu offers can be placed in the office as in the hall. Workstations
   work too: staff can walk in.
+- **Desk banks:** four new build items, **Desk bank 2 x 1** to **Desk bank 2 x 4**: two rows of workstations back
+  to back, already cabled to an 8-way power box and an 8-way network switch at the end of the bank. Plug power and
+  network into those two boxes and every desk in the bank is connected. They work anywhere you can build, office
+  or not.
 
 ## Requirements
 
@@ -78,6 +82,21 @@ its README for details.
 On the Office card, the button **Live view: on / off** switches the live view. When it is off, the doorway has a
 wooden door that you walk through.
 
+### Desk banks
+
+1. In the build menu, in the same category as the Workstation, pick **Desk bank 2 x 1**, **2 x 2**, **2 x 3** or **2 x 4** (that
+   many desks per row, two rows).
+2. Place it like a workstation. Where you put it becomes the first desk. The bank grows to that desk's right, and
+   the second row stands behind the first, facing the other way, with a 50 cm gap between the rows for the cables.
+3. The mod replaces the item with real workstations, an 8-way network switch and an 8-way power box stacked on it at
+   the right-hand end of the bank, and cables every desk to both boxes. You pay the normal price of those things:
+   $5,900 for 2 x 1, $10,900 for 2 x 2, $15,900 for 2 x 3, $20,900 for 2 x 4.
+4. Run one power cable into the power box (on top) and one network cable into the switch (below) at the end of the
+   bank.
+
+If the whole bank doesn't fit where you put it (a wall, the edge of the build area, something in the way), nothing
+is built, you get your money back and a message says why.
+
 ## Settings
 
 In the DCT Launcher, or in `DCTMods/TheOffice/config.json`:
@@ -106,16 +125,22 @@ In the DCT Launcher, or in `DCTMods/TheOffice/config.json`:
   can't reach them.
 - When you upgrade your hall, the move into the new office happens once. Something whose new place is blocked stays
   where it was, and a message tells you how many things moved.
+- A desk bank is only a shortcut: once built, it is normal workstations, boxes and cables, saved by the game and
+  still there without the mod. You can move, remove or recable any part of it as usual.
+- The game sets a power box stacked on a switch slightly into the switch. The mod lifts 8-way power boxes standing
+  on an 8-way switch onto the switch's top, for banks and for such stacks you built yourself, when a save loads.
 
 ## Tested
 
 In single player: buying, the room and the doorway (live view, door, door from far away) in all four halls;
 building workstations inside, with staff walking in and working, and the wall sockets carrying power and network;
 upgrading Garage to Warehouse to Logistics to Datacenter, with the office's things and sockets moving along; loading
-the save again.
+the save again. Desk banks: placing 2 x 1, 2 x 2 and 2 x 4, the cables showing and staying after loading the save, the power
+box sitting on the switch, and a bank that doesn't fit being taken back.
 
 Staff moving along with their desks during an upgrade was only tested by moving one desk; the full upgrade with it
-was not tested yet. Co-op is not tested.
+was not tested yet. A whole desk bank fed through its two boxes was not tested yet (a cable written the same way
+carried power to a desk). Co-op is not tested.
 
 ## Co-op
 
