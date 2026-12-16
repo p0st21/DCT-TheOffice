@@ -669,6 +669,20 @@ local function move_office(gs, pc, from, H)
       if #left == 0 then break end
     end
   end)
+  -- Staff in the old office (sitting at the desks that just moved) go along, or they would stand in the new hall's
+  -- wall and walk over. Moved next to their seat, they sit down again in a second or two.
+  local staff = 0
+  for _, e in ipairs(DCT.find_all("DCTEmployee")) do
+    local ok = pcall(function()
+      local p = e:K2_GetActorLocation()
+      if Layout.in_office(F, p.X, p.Y) then
+        e:K2_SetActorLocation({ X = p.X + dx, Y = p.Y + dy, Z = p.Z }, false, {}, true)
+        staff = staff + 1
+      end
+    end)
+    if not ok then DCT.warn("a worker could not move along") end
+  end
+  if staff > 0 then DCT.log("%d staff moved along to their desks", staff) end
   -- Done once, also if something could not move: later moves would take what the player built there since.
   add_mark(gs, MOVED_MARK .. from)
   local ports = 0
