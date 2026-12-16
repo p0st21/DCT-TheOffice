@@ -164,8 +164,8 @@ local function class(path)
   return c
 end
 
-local function spawn(list, path, x, y, z)
-  local a = S.world_obj:SpawnActor(class(path), { X = x, Y = y, Z = z }, { Pitch = 0, Yaw = 0, Roll = 0 })
+local function spawn(list, path, x, y, z, pitch, yaw)
+  local a = S.world_obj:SpawnActor(class(path), { X = x, Y = y, Z = z }, { Pitch = pitch or 0, Yaw = yaw or 0, Roll = 0 })
   if not valid(a) then error("could not create " .. path, 0) end
   list[#list + 1] = a
   return a
@@ -271,6 +271,84 @@ local function build_doorway(L)
   end
 end
 
+-- Signs ------------------------------------------------------------------------------------------
+-- An "OFFICE" plaque above the door on the hall side, and a power and a data symbol above the wall sockets on both
+-- faces of the wall (the sockets sit 35 cm up, straight through the wall). Drawn from boxes; no collision.
+
+local SIGN_DARK, SIGN_TEXT = { 0.08, 0.08, 0.09 }, { R = 235, G = 225, B = 200, A = 255 }
+local POWER_YELLOW, DATA_GREEN = { 1.0, 0.78, 0.05 }, { 0.05, 0.62, 0.42 }
+local INK_DARK, INK_WHITE = { 0.05, 0.05, 0.05 }, { 0.95, 0.95, 0.95 }
+local SYMBOL_HEIGHT = 56                  -- middle of a symbol above the floor; the plates are 13 x 13 cm
+
+-- A box sx long (along x before turning), sz high and sy thick, its middle at x, y, z, turned by pitch in the wall.
+local function bar(list, x, y, z, sx, sy, sz, pitch, color)
+  local a = spawn(list, "/Script/Engine.StaticMeshActor", x, y, z, pitch or 0, 0)
+  local c = a.StaticMeshComponent
+  c:SetMobility(2)
+  c:SetStaticMesh(class("/Engine/BasicShapes/Cube.Cube"))
+  a:SetActorScale3D({ X = sx / 100, Y = sy / 100, Z = sz / 100 })
+  c:SetCollisionEnabled(0)
+  local m = c:CreateDynamicMaterialInstance(0, class("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"), FName("None"))
+  if valid(m) then m:SetVectorParameterValue(FName("Color"), { R = color[1], G = color[2], B = color[3], A = 1 }) end
+  return a
+end
+
+-- One wall face: y of the face, out = +1 if it is seen from larger y (the hall), -1 from the office.
+local function face_of(y, out)
+  return { y = y, out = out, right = out > 0 and -1 or 1 }   -- right: the viewer's right, in world x
+end
+
+-- A stroke on a wall face from (u1, v1) to (u2, v2): u to the viewer's right, v up, around (cx, cz).
+local function stroke(list, f, cx, cz, u1, v1, u2, v2, w, color)
+  local x1, x2, z1, z2 = cx + f.right * u1, cx + f.right * u2, cz + v1, cz + v2
+  if x2 < x1 then x1, x2, z1, z2 = x2, x1, z2, z1 end
+  local dx, dz = x2 - x1, z2 - z1
+  bar(list, (x1 + x2) / 2, f.y + 1.4 * f.out, (z1 + z2) / 2, math.sqrt(dx * dx + dz * dz) + w * 0.6, 1, w,
+    math.deg(math.atan(dz, dx)), color)
+end
+
+local function power_symbol(list, f, x, z)
+  bar(list, x, f.y + 0.6 * f.out, z, 13, 1.2, 13, 0, POWER_YELLOW)
+  stroke(list, f, x, z, 2.2, 4.8, -1.4, 0.2, 1.6, INK_DARK)          -- a lightning bolt in three strokes
+  stroke(list, f, x, z, -1.4, 0.2, 1.4, 0.2, 1.6, INK_DARK)
+  stroke(list, f, x, z, 1.4, 0.2, -2.2, -4.8, 1.6, INK_DARK)
+end
+
+local function data_symbol(list, f, x, z)
+  local y = f.y + 1.4 * f.out
+  bar(list, x, f.y + 0.6 * f.out, z, 13, 1.2, 13, 0, DATA_GREEN)
+  bar(list, x, y, z + 3.2, 4.4, 1, 3.2, 0, INK_WHITE)               -- a network: one box linked to two below
+  bar(list, x, y, z + 0.4, 0.9, 1, 2.6, 0, INK_WHITE)
+  bar(list, x, y, z - 0.9, 7.4, 1, 0.9, 0, INK_WHITE)
+  for _, s in ipairs({ -1, 1 }) do
+    bar(list, x + 3.3 * s, y, z - 2.0, 0.9, 1, 1.6, 0, INK_WHITE)
+    bar(list, x + 3.3 * s, y, z - 4.0, 3.6, 1, 2.8, 0, INK_WHITE)
+  end
+end
+
+local function plaque(list, f, x, z, text)
+  bar(list, x, f.y + 1 * f.out, z, 70, 2, 20, 0, SIGN_DARK)
+  local a = spawn(list, "/Script/Engine.TextRenderActor", x, f.y + 2.2 * f.out, z, 0, f.out > 0 and 90 or -90)
+  local t = a.TextRender
+  t:SetText(FText(text))
+  t:SetHorizontalAlignment(1)
+  t:SetVerticalAlignment(1)
+  t:SetWorldSize(13)
+  t:SetTextRenderColor(SIGN_TEXT)
+end
+
+local function build_signs(L)
+  local list, d = S.actors, L.door
+  local hall, office = face_of(L.wall_inner, 1), face_of(L.wall_outer - OFFICE_FACE_GAP, -1)
+  plaque(list, hall, d.x, d.height + ARCHITRAVE + 18, "OFFICE")
+  if cfg.ports then
+    for _, port in ipairs(L.ports) do
+      local draw = port.name:find("Power") and power_symbol or data_symbol
+      for _, f in ipairs({ hall, office }) do draw(list, f, port.x, FLOOR + SYMBOL_HEIGHT) end
+    end
+  end
+end
+
 -- The room ------------------------------------------------------------------------------------
 
 local function build_room(L)
@@ -310,6 +388,8 @@ local function build_room(L)
     end
   end
   build_doorway(L)
+  local ok, e = pcall(build_signs, L)
+  if not ok then DCT.warn("signs: %s", tostring(e)) end
 end
 
 -- Before the purchase: a closed door on the hall side.
