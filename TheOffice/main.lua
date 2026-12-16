@@ -22,6 +22,8 @@ local live_view = cfg.doorway ~= "door"
 
 local MARK = "Mod_TheOffice"                  -- in the save's list of XP marks: the office is bought
 local PORTS_MARK = "Mod_TheOffice_WallPorts_" -- .. hall: the ports were placed in this hall
+local IN_MARK = "Mod_TheOffice_In_"           -- .. hall: the office has been open behind this hall
+local MOVED_MARK = "Mod_TheOffice_Moved_"     -- .. hall: what was in its office has moved to a bigger hall's office
 local LOCATION = 7                            -- EDCTFinanceCategory::Location, the same as buying a hall
 local FLOOR = 0.6                             -- floor height of the halls
 local GRID_MODE = 1                           -- EBaquPlacementMode::Grid: the ports refuse free placement
@@ -187,7 +189,7 @@ local function destroy(list)
 end
 
 -- The doorway -------------------------------------------------------------------------------
--- A 90 x 210 cm opening with a wooden frame on both faces, wooden lining through the wall and a threshold.
+-- A 110 x 210 cm opening with a wooden frame on both faces, wooden lining through the wall and a threshold.
 -- The hall's own wall stays drawn in the opening, so each face shows either a live view of the other side
 -- (portal.lua) or a closed-looking door leaf that the player walks through.
 
@@ -278,11 +280,13 @@ local function build_room(L)
   block(list, r.x1, r.y1, FLOOR, r.x2, r.y1 + 2, FLOOR + 10, TRIM, false)  -- skirting
   block(list, r.x1, r.y1, FLOOR, r.x1 + 2, r.y2 - 3, FLOOR + 10, TRIM, false)
   block(list, r.x2 - 2, r.y1, FLOOR, r.x2, r.y2 - 3, FLOOR + 10, TRIM, false)
-  local w = r.x2 - r.x1
-  local n = math.max(1, math.floor(w / 300 + 0.5))
+  local w, depth = r.x2 - r.x1, r.y2 - r.y1
+  -- A lamp about every 4.5 m each way: shadowed lights are dear, so a big office gets 8, not 20.
+  local n = math.max(1, math.floor(w / 450 + 0.5))
+  local rows = math.max(2, math.floor(depth / 450 + 0.5))
   for i = 1, n do
-    for _, f in ipairs({ 0.3, 0.7 }) do
-      local x, y = r.x1 + w * (i - 0.5) / n, r.y1 + (r.y2 - r.y1) * f
+    for j = 1, rows do
+      local x, y = r.x1 + w * (i - 0.5) / n, r.y1 + depth * (j - 0.5) / rows
       block(list, x - 60, y - 30, r.height - 3, x + 60, y + 30, r.height, LAMP, false)
       if cfg.lights then
         local c = spawn(list, "/Script/Engine.PointLight", x, y, r.height - 40).PointLightComponent
@@ -327,6 +331,22 @@ local function wall_box(loc, like, x1, x2, y, hy, z1, z2)
   return c
 end
 
+-- A strip inside each edge of the doorway that only the navigation mesh sees, so staff paths keep clear of the
+-- frame. The mesh counts what blocks pawns or vehicles; these block vehicles only, and nothing in the game is one.
+local function nav_strip(loc, x1, x2, y, hy, height)
+  local o = loc:K2_GetActorLocation()
+  local at = { Rotation = { X = 0, Y = 0, Z = 0, W = 1 }, Scale3D = { X = 1, Y = 1, Z = 1 },
+    Translation = { X = (x1 + x2) / 2 - o.X, Y = y - o.Y, Z = height / 2 - o.Z } }
+  local c = loc:AddComponentByClass(class("/Script/Engine.BoxComponent"), false, at, false)
+  if not valid(c) then error("could not create a doorway strip", 0) end
+  c:SetBoxExtent({ X = (x2 - x1) / 2, Y = hy, Z = height / 2 }, true)
+  c:SetCollisionObjectType(6)                               -- a vehicle too, so the game's own sweeps skip it
+  c:SetCollisionResponseToAllChannels(0)
+  c:SetCollisionResponseToChannel(6, 2)                     -- ECC_Vehicle: block
+  c:SetCollisionEnabled(1)
+  return c
+end
+
 -- Three boxes around the doorway take over from the south wall. The game may switch the wall of the hall in use
 -- on again at any time, so it stays on, but shrunk to a sliver away from the doorway.
 local function open_wall(H)
@@ -339,9 +359,16 @@ local function open_wall(H)
       wall_box(H.loc, w.comp, d.x2, w.x + w.hx, w.y, w.hy, bottom, top),
       wall_box(H.loc, w.comp, d.x1, d.x2, w.y, w.hy, d.height, top),
     }
+    -- Deeper than the wall by 25 cm on each side, so paths go straight through, not across a corner.
+    local inset, hy = Layout.NAV_INSET, w.hy + 25
+    H.strips = {
+      nav_strip(H.loc, d.x1, d.x1 + inset, w.y, hy, d.height),
+      nav_strip(H.loc, d.x2 - inset, d.x2, w.y, hy, d.height),
+    }
   end
   local changed = false
   for _, c in ipairs(H.parts) do if valid(c) and c:GetCollisionEnabled() == 0 then c:SetCollisionEnabled(3); changed = true end end
+  for _, c in ipairs(H.strips) do if valid(c) and c:GetCollisionEnabled() == 0 then c:SetCollisionEnabled(1); changed = true end end
   if w.comp:GetScaledBoxExtent().X > 2 then w.comp:SetBoxExtent({ X = 1, Y = w.hy, Z = 1 }, true); changed = true end
   return changed
 end
@@ -349,6 +376,7 @@ end
 local function close_wall(H)
   if valid(H.south.comp) then H.south.comp:SetBoxExtent({ X = H.south.hx, Y = H.south.hy, Z = H.south.hz }, true) end
   for _, c in ipairs(H.parts or {}) do if valid(c) then c:SetCollisionEnabled(0) end end
+  for _, c in ipairs(H.strips or {}) do if valid(c) then c:SetCollisionEnabled(0) end end
 end
 
 -- Build zone, grid and navigation ---------------------------------------------------------------
@@ -388,6 +416,7 @@ end
 local function refresh_nav(H)
   local comps = { H.south.comp }
   for _, c in ipairs(H.parts or {}) do comps[#comps + 1] = c end
+  for _, c in ipairs(H.strips or {}) do comps[#comps + 1] = c end
   for _, a in ipairs(S.actors) do pcall(function() comps[#comps + 1] = a.StaticMeshComponent end) end
   local n = 0
   for _, c in ipairs(comps) do
@@ -397,6 +426,57 @@ local function refresh_nav(H)
     end)
   end
   return n
+end
+
+-- Staff only set off for a desk if their way stays inside the hall: DCTLocation.Size, measured west from the actor
+-- (which stands on the east wall) and both ways from its middle in y. Otherwise they say "I can't get through here!"
+-- and stay at the entrance. So Size grows by the office's depth, north as well as south (it can't grow one way only);
+-- north of the hall there is no floor and the wall is closed, so nobody goes there. Not saved: put back on close.
+local function stretch_size(H, to)
+  local loc = H.loc
+  if not valid(loc) then return false end
+  if to and not H.size then
+    local s = loc.Size
+    H.size = { X = s.X, Y = s.Y }
+    loc.Size = { X = s.X, Y = s.Y + 2 * H.layout.extend }
+    return true
+  elseif not to and H.size then
+    loc.Size = H.size
+    H.size = nil
+    return true
+  end
+  return false
+end
+
+-- Staff only walk where the level's navigation bounds reach (NavMeshBounds_Staff ends at y -2050). The office of a
+-- big hall is further south, so the bounds are stretched over it, and put back when the office closes.
+-- Not saved: the level's own size comes back on every load.
+local NAV_MARGIN = 100
+
+local function stretch_nav(L, to)
+  local v = DCT.find_all("NavMeshBoundsVolume")[1]
+  local ns = DCT.find_all("NavigationSystemV1")[1]
+  if not (valid(v) and valid(ns)) then return false end
+  if to and not S.nav then
+    local o, e = {}, {}
+    v:GetActorBounds(false, o, e, false)
+    local south, want = o.Y - e.Y, L.room.y1 - NAV_MARGIN
+    if south <= want then return false end
+    local s, p = v:GetActorScale3D(), v:K2_GetActorLocation()
+    S.nav = { scale = { X = s.X, Y = s.Y, Z = s.Z }, loc = { X = p.X, Y = p.Y, Z = p.Z } }
+    local more = south - want
+    v.RootComponent:SetMobility(2)
+    v:SetActorScale3D({ X = s.X, Y = s.Y * (2 * e.Y + more) / (2 * e.Y), Z = s.Z })
+    v:K2_SetActorLocation({ X = p.X, Y = p.Y - more / 2, Z = p.Z }, false, {}, false)
+  elseif not to and S.nav then
+    v:SetActorScale3D(S.nav.scale)
+    v:K2_SetActorLocation(S.nav.loc, false, {}, false)
+    S.nav = nil
+  else
+    return false
+  end
+  ns:OnNavigationBoundsUpdated(v)
+  return true
 end
 
 -- Wall ports ----------------------------------------------------------------------------------------
@@ -470,20 +550,34 @@ local function port_at(port)
   end
 end
 
+-- The game only builds and moves within 8 m of the player (BaquBuildSettings.MaxBuildDistance, read on every
+-- request). The mod builds at fixed places, so the limit is lifted while fn runs and then put back.
+local function with_reach(fn)
+  local s = StaticFindObject("/Script/BaquBuild.Default__BaquBuildSettings")
+  local was = valid(s) and s.MaxBuildDistance
+  if was then s.MaxBuildDistance = 1000000 end
+  local ok, e = pcall(fn)
+  if was then s.MaxBuildDistance = was end
+  if not ok then error(e, 0) end
+  return e
+end
+
 -- Asks the game to place both ports, like the player would in grid mode. They cost their normal price.
 local function place_ports(gs, pc, H)
   local builder = pc:GetBuilder()
   local sent = 0
-  for _, port in ipairs(H.layout.ports) do
-    if not port_at(port) then
-      local def = DCT.object("/Game/DCT/Data/DA_Build_" .. port.name .. ".DA_Build_" .. port.name)
-      if def then
-        builder:ServerRequestPlace(def, { Rotation = { X = 0, Y = 0, Z = 0, W = 1 },
-          Translation = { X = port.x, Y = port.y, Z = FLOOR }, Scale3D = { X = 1, Y = 1, Z = 1 } }, GRID_MODE, nil, nil, 0)
-        sent = sent + 1
+  with_reach(function()
+    for _, port in ipairs(H.layout.ports) do
+      if not port_at(port) then
+        local def = DCT.object("/Game/DCT/Data/DA_Build_" .. port.name .. ".DA_Build_" .. port.name)
+        if def then
+          builder:ServerRequestPlace(def, { Rotation = { X = 0, Y = 0, Z = 0, W = 1 },
+            Translation = { X = port.x, Y = port.y, Z = FLOOR }, Scale3D = { X = 1, Y = 1, Z = 1 } }, GRID_MODE, nil, nil, 0)
+          sent = sent + 1
+        end
       end
     end
-  end
+  end)
   DCT.after(1500, function()
     if S.hall ~= H then return end
     local placed = 0
@@ -503,6 +597,106 @@ local function place_ports(gs, pc, H)
   DCT.log("asked the game to place %d wall ports in %s", sent, H.name)
 end
 
+-- Moving to a bigger hall ---------------------------------------------------------------------------
+
+-- Everything the player built: the build manager's registry of placed buildables.
+local function placed_actors()
+  local list = {}
+  for _, m in ipairs(DCT.find_all("BaquBuildManager")) do
+    m.Placed:ForEach(function(_, e)
+      local a = e:get().Actor
+      if valid(a) then list[#list + 1] = a end
+    end)
+  end
+  return list
+end
+
+-- Moves one thing to x, y with the game's own move (saved, cables stay plugged in). Grid first, as the player
+-- places most things; free placement for things that were placed off the grid. True once it stands there: something
+-- stacked on another thing (an 8-way power box on a network box) moves along with it and needs no move of its own.
+local function move_to(builder, a, x, y)
+  local function there()
+    local n = a:K2_GetActorLocation()
+    return math.abs(n.X - x) < 1 and math.abs(n.Y - y) < 1
+  end
+  if there() then return true end
+  local t = a:GetTransform()
+  t.Translation = { X = x, Y = y, Z = t.Translation.Z }
+  for _, mode in ipairs({ GRID_MODE, 0 }) do
+    builder:ServerRequestMove(a, t, mode, nil)
+    if there() then return true end
+  end
+  return false
+end
+
+-- The game answers a move here; kept for the log.
+local last_move = nil
+DCT.hook("/Script/BaquBuild.BaquBuilderComponent:ClientMoveResult", function(_, ok, reason)
+  local r = ""
+  pcall(function() r = reason:get():ToString() end)
+  last_move = { ok = ok:get(), reason = r }
+end)
+
+-- After the move to a bigger hall, what was built in the old office (and its wall ports) stands in the new hall.
+-- It goes to the same place in the new office, seen from the door's wall.
+local function move_office(gs, pc, from, H)
+  local F, T = all_layouts()[from], H.layout
+  local dx, dy = Layout.shift(F, T)
+  -- Where everything goes is worked out before anything moves.
+  local todo = {}
+  local function add(a)
+    local p = a:K2_GetActorLocation()
+    todo[#todo + 1] = { actor = a, x = p.X + dx, y = p.Y + dy }
+  end
+  for _, a in ipairs(placed_actors()) do
+    local p = a:K2_GetActorLocation()
+    if Layout.in_office(F, p.X, p.Y) then add(a) end
+  end
+  for _, port in ipairs(F.ports) do
+    local a = port_at(port)
+    if a then add(a) end
+  end
+  local moved, left = 0, todo
+  local builder = pc:GetBuilder()
+  with_reach(function()
+    -- The old and new offices can overlap: something may wait for another to move out of its way first.
+    for _ = 1, 3 do
+      local again = {}
+      for _, m in ipairs(left) do
+        if valid(m.actor) and move_to(builder, m.actor, m.x, m.y) then moved = moved + 1 else again[#again + 1] = m end
+      end
+      left = again
+      if #left == 0 then break end
+    end
+  end)
+  -- Done once, also if something could not move: later moves would take what the player built there since.
+  add_mark(gs, MOVED_MARK .. from)
+  local ports = 0
+  for _, port in ipairs(T.ports) do if port_at(port) then ports = ports + 1 end end
+  if ports == #T.ports and not has_mark(gs, PORTS_MARK .. H.name) then add_mark(gs, PORTS_MARK .. H.name) end
+  DCT.log("moved %d of %d things from the office of %s to the office of %s", moved, #todo, from, H.name)
+  if #left > 0 then
+    DCT.warn("%d could not move (%s)", #left, last_move and last_move.reason or "unknown")
+    toast(string.format("Office: %d of %d things moved to the new office. %d could not move and stand where they were.",
+      moved, #todo, #left), true)
+  elseif moved > 0 then
+    toast(string.format("Office: %d things moved from your old office into the new one.", moved))
+  end
+end
+
+-- Offices of smaller halls whose contents have not moved yet, nearest first. Saves from 0.1.0 only have the port mark.
+local function old_offices(gs, H)
+  local list = {}
+  for name, L in pairs(all_layouts()) do
+    if name ~= H.name and L.room.y2 > H.layout.room.y2 and not has_mark(gs, MOVED_MARK .. name)
+      and (has_mark(gs, IN_MARK .. name) or has_mark(gs, PORTS_MARK .. name)) then
+      list[#list + 1] = name
+    end
+  end
+  table.sort(list, function(a, b) return all_layouts()[a].room.y2 < all_layouts()[b].room.y2 end)
+  return list
+end
+
 -- Open and close --------------------------------------------------------------------------------
 
 local function close_all()
@@ -510,7 +704,9 @@ local function close_all()
   for _, H in pairs(S.halls) do
     close_wall(H)
     pcall(stretch_zone, H.layout, false)
+    pcall(stretch_size, H, false)
   end
+  pcall(stretch_nav, nil, false)
   S.built = nil
 end
 
@@ -525,6 +721,12 @@ local function open_all(H)
   end
   if open_wall(H) then changed = true end
   if stretch_zone(H.layout, true) then changed = true; DCT.log("build zone stretched over the office") end
+  local ok0, e0 = pcall(stretch_size, H, true)
+  if not ok0 then DCT.warn("hall area not stretched: %s", tostring(e0))
+  elseif e0 then DCT.log("hall area stretched to %.0f x %.0f for staff", H.loc.Size.X, H.loc.Size.Y) end
+  local ok, e = pcall(stretch_nav, H.layout, true)
+  if not ok then DCT.warn("navigation bounds not stretched: %s", tostring(e))
+  elseif e then changed = true; DCT.log("navigation bounds stretched to y %.0f", H.layout.room.y1 - NAV_MARGIN) end
   if changed then
     DCT.after(500, function() if S.built == H then DCT.log("navigation updated for %d parts", refresh_nav(H)) end end)
   end
@@ -581,8 +783,8 @@ local function card_state(gs, host, mine)
       "side of the doorway; without it the doorway has a door you walk through.", where),
       button = live_view and "Live view: on" or "Live view: off", enabled = host }
   end
-  local meta = "A 9 x 7 m office behind the south wall of your hall, with power and data ports through the wall. " ..
-    "Furnish it with desks, workstations and sofas from the build menu."
+  local meta = "An office behind the south wall of your hall, with power and data ports through the wall. It grows " ..
+    "with your hall and takes its furniture along. Furnish it with desks, workstations and sofas from the build menu."
   if not host then return { meta = meta, button = "Host only", enabled = false } end
   if not gs:CanAfford(price) then return { meta = meta, button = "Buy " .. money(price), enabled = false } end
   if os.clock() < S.confirm_until then return { meta = meta, button = "Confirm " .. money(price), enabled = true } end
@@ -612,6 +814,14 @@ local function tick()
     if not ok2 then S.failed = true; pcall(close_all); error(e2, 0) end   -- once, not twice a second
     local pc = current_player(gs)
     S.pc = pc
+    if not has_mark(gs, IN_MARK .. H.name) then add_mark(gs, IN_MARK .. H.name) end
+    if pc and S.move_checked ~= H then                       -- first, so the old ports move before new ones are bought
+      S.move_checked = H
+      for _, from in ipairs(old_offices(gs, H)) do
+        local ok3, e3 = pcall(move_office, gs, pc, from, H)
+        if not ok3 then DCT.warn("moving the old office: %s", tostring(e3)) end
+      end
+    end
     if cfg.ports and pc and S.ports_tried ~= H and not has_mark(gs, PORTS_MARK .. H.name) then
       S.ports_tried = H
       local ok3, e3 = pcall(place_ports, gs, pc, H)
@@ -658,7 +868,60 @@ DCT.test("layout: door where the player chose it in the Datacenter hall", functi
   local L = Layout.compute(Layout.inside(DATACENTER))
   assert(L.door.x == -1810, "door at " .. L.door.x)
   assert(L.room.y2 == -1930 and L.room.x2 <= 1000, "room in the wrong place")
-  assert(L.extend % 50 == 0 and L.extend >= 730, "zone stretch " .. L.extend)
+  assert(L.extend % 50 == 0 and L.extend >= 30 + L.room.y2 - L.room.y1, "zone stretch " .. L.extend)
+end)
+
+DCT.test("layout: the office grows with the hall", function()
+  local want = { Garage = { 700, 700 }, Warehouse = { 900, 700 }, Logistics = { 1300, 800 }, Datacenter = { 1800, 1000 } }
+  local halls = {
+    Garage = { west = 300, east = 1000, south = -650, north = 250 },
+    Warehouse = { west = -400, east = 1000, south = -1100, north = 700 },
+    Logistics = { west = -1200, east = 1000, south = -1500, north = 1100 },
+    Datacenter = { west = -2000, east = 1000, south = -1900, north = 1500 } }
+  local got = {}
+  for name, hall in pairs(halls) do
+    local L = Layout.compute(hall, 30)
+    local w, d = L.room.x2 - L.room.x1, L.room.y2 - L.room.y1
+    assert(w == want[name][1] and d == want[name][2], string.format("%s: %d x %d", name, w, d))
+    assert(L.extend >= 30 + d, name .. ": zone too short")
+    got[#got + 1] = string.format("%s %g x %g m", name, w / 100, d / 100)
+  end
+  table.sort(got)
+  return table.concat(got, ", ")
+end)
+
+DCT.test("layout: moving to a bigger hall keeps things on the grid and in the office", function()
+  local G = Layout.compute({ west = 300, east = 1000, south = -650, north = 250 }, 30)
+  local W = Layout.compute({ west = -400, east = 1000, south = -1100, north = 700 }, 30)
+  local dx, dy = Layout.shift(G, W)
+  assert(dx == -700 and dy == -450, string.format("shift %d, %d", dx, dy))
+  assert(dx % 25 == 0 and dy % 25 == 0, "not whole cells")
+  -- A workstation in the Garage office lands in the Warehouse office; the Garage ports land on the Warehouse ports.
+  assert(Layout.in_office(G, 600, -1150) and Layout.in_office(W, 600 + dx, -1150 + dy), "workstation not in the office")
+  for i, p in ipairs(G.ports) do
+    assert(p.x + dx == W.ports[i].x and p.y + dy == W.ports[i].y, p.name .. " does not land on the new port")
+  end
+  assert(not Layout.in_office(G, G.ports[1].x, G.ports[1].y), "ports are in the hall, not the office")
+  return string.format("Garage to Warehouse: %d, %d cm", dx, dy)
+end)
+
+DCT.test("game: hall area readable (staff only walk inside it)", function()
+  local loc = hall_in_use()
+  assert(loc, "no hall in use")
+  local s = loc.Size
+  assert(s.X > 0 and s.Y > 0, "no hall size")
+  local H = S.built
+  if H and H.loc:GetAddress() == loc:GetAddress() and H.size then
+    assert(s.Y == H.size.Y + 2 * H.layout.extend, "area not stretched over the office")
+  end
+  return string.format("%s area %.0f x %.0f", short_name(loc), s.X, s.Y)
+end)
+
+DCT.test("game: move request and build reach readable", function()
+  local s = StaticFindObject("/Script/BaquBuild.Default__BaquBuildSettings")
+  assert(valid(s) and s.MaxBuildDistance > 0, "no build settings")
+  assert(valid(StaticFindObject("/Script/BaquBuild.BaquBuilderComponent:ServerRequestMove")), "no move request")
+  return string.format("reach %.0f cm, %d things built", s.MaxBuildDistance, #placed_actors())
 end)
 
 DCT.test("layout: ports on the grid and through the wall in the Garage", function()
