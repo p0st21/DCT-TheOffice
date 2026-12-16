@@ -15,6 +15,7 @@
 local Layout = require("layout")
 local Card = require("card")
 local Portal = require("portal")
+local Bank = require("bank")
 
 local cfg = DCT.config({ price = 2500000, lights = true, ports = true, doorway = "live" })
 local price = math.floor(math.max(0, tonumber(cfg.price) or 2500000))
@@ -722,6 +723,207 @@ local function old_offices(gs, H)
   return list
 end
 
+-- Desk banks ------------------------------------------------------------------------------------------
+-- The player places a "Desk bank 2 x N" (buildables/desk_bank.json, a copy of the workstation). The mod takes it away
+-- again (full refund) and builds 2N normal workstations back to back, an 8-way network switch and an 8-way power box
+-- stacked on it at the end of the bank, with the game's own build call: they cost their normal price and the save
+-- holds only the game's own things. Then it writes the cables from the boxes to the desks the way the game stores
+-- them (verified: they show, carry power and are saved). The player runs power and network into the two
+-- boxes' inputs.
+
+local BOX_ITEM = { power = "PowerDistributor8", data = "NetworkSwitch8" }
+
+local function build_def(name)
+  return DCT.object("/Game/DCT/Data/DA_Build_" .. name .. ".DA_Build_" .. name)
+end
+
+local function at_transform(x, y, z, yaw)
+  local h = math.rad(yaw) / 2
+  return { Rotation = { X = 0, Y = 0, Z = math.sin(h), W = math.cos(h) }, Translation = { X = x, Y = y, Z = z },
+    Scale3D = { X = 1, Y = 1, Z = 1 } }
+end
+
+-- The placed thing of this kind (part of its class name) standing at x, y; the highest one if several.
+local function placed_at(kind, x, y)
+  local best, bz
+  for _, a in ipairs(placed_actors()) do
+    local p = a:K2_GetActorLocation()
+    if math.abs(p.X - x) < 1 and math.abs(p.Y - y) < 1 and a:GetClass():GetFName():ToString():find(kind)
+        and (not bz or p.Z > bz) then
+      best, bz = a, p.Z
+    end
+  end
+  return best
+end
+
+-- The corner of the build grid, from which its 25 cm cells count.
+local function grid_corner()
+  for _, a in ipairs(DCT.find_all("BaquBuildGrid")) do
+    if valid(a) and valid(a.Area) then
+      local p, e = a.Area:K2_GetComponentLocation(), a.Area:GetScaledBoxExtent()
+      return p.X - e.X, p.Y - e.Y
+    end
+  end
+  return 0, 0
+end
+
+-- Writes one cable into a desk, as the game stores it: kind, source box, the box's output and the route on the floor.
+local function lay_cable(desk, kind, source, outlet, points)
+  local list = desk.Inputs.States
+  local index = list:GetArrayNum() + 1
+  list:ForEach(function(i, e) if e:get().Kind == kind then index = i end end)
+  list[index] = { Kind = kind, Source = source }
+  local s = list[index]
+  s.Kind, s.Source, s.Outlet = kind, source, outlet       -- set one by one: not every field takes from the table
+  for i, p in ipairs(points) do s.Points[i] = { X = p.x, Y = p.y, Z = p.z } end
+  desk.Inputs:OnRep_States()
+end
+
+-- The game puts a box stacked through a stack point 5.7 cm too low, into the box below (seen: an 8-way power box on
+-- an 8-way switch at z 9.2, the switch's top at 14.9), and refuses to move it higher ("Not resting on the ground").
+-- A box saved at the right height stays there (one the player stacked: z 14.9, no stack parent). So: lift it onto
+-- the lower box's stack point and write that height into the build manager's record, which is what is saved.
+-- True if it stands right now.
+local function lift_onto(top, below)
+  local sp = below.StackPoint
+  if not valid(sp) then return false end
+  local z = sp:K2_GetComponentLocation().Z
+  local p = top:K2_GetActorLocation()
+  -- The record can be low while the box itself already stands right (seen with a bank just built), so both.
+  local was, saved = nil, false
+  local m = DCT.find_all("BaquBuildManager")[1]
+  if valid(m) then
+    local addr = top:GetAddress()
+    m.Placed:ForEach(function(_, e)
+      local v = e:get()
+      if was == nil and valid(v.Actor) and v.Actor:GetAddress() == addr then
+        local t = v.Transform
+        was = t.Translation.Z
+        if math.abs(was - z) >= 0.5 then
+          v.Transform = { Rotation = { X = t.Rotation.X, Y = t.Rotation.Y, Z = t.Rotation.Z, W = t.Rotation.W },
+            Translation = { X = t.Translation.X, Y = t.Translation.Y, Z = z }, Scale3D = { X = 1, Y = 1, Z = 1 } }
+        end
+        saved = math.abs(v.Transform.Translation.Z - z) < 0.5
+      end
+    end)
+  end
+  local moved = math.abs(p.Z - z) >= 0.5
+  if moved then top:K2_SetActorLocation({ X = p.X, Y = p.Y, Z = z }, false, {}, true) end
+  if moved or (was and math.abs(was - z) >= 0.5) then
+    DCT.log("power box at %.0f,%.0f lifted onto its switch: stood at z %.1f, saved at %s, now %.1f (saved: %s)", p.X, p.Y,
+      p.Z, was and string.format("%.1f", was) or "?", z, tostring(saved))
+  end
+  return saved
+end
+
+-- After a load: 8-way power boxes sunk into the 8-way switch under them (banks built before the lift, or by the
+-- game's own stacking) are put on top of it.
+local function fix_sunk_boxes()
+  local switches = {}
+  for _, a in ipairs(placed_actors()) do
+    if a:GetClass():GetFName():ToString():find(BOX_ITEM.data) then switches[#switches + 1] = a end
+  end
+  for _, a in ipairs(placed_actors()) do
+    if a:GetClass():GetFName():ToString():find(BOX_ITEM.power) then
+      local p = a:K2_GetActorLocation()
+      for _, s in ipairs(switches) do
+        local q = s:K2_GetActorLocation()
+        if math.abs(p.X - q.X) < 1 and math.abs(p.Y - q.Y) < 1 and p.Z < q.Z + 30 then
+          local ok, e = pcall(lift_onto, a, s)
+          if not ok then DCT.warn("power box lift: %s", tostring(e)) end
+          break
+        end
+      end
+    end
+  end
+end
+
+DCT.on("game_ready", function() DCT.after(2500, function()
+  local gs = DCT.game_state()
+  if gs and is_host(gs) then
+    local ok, e = pcall(fix_sunk_boxes)
+    if not ok then DCT.warn("power boxes: %s", tostring(e)) end
+  end
+end) end)
+
+local finish_bank                                           -- below: the second step
+
+local function build_bank(pc, bank, n)
+  local t = bank:GetTransform()
+  local yaw = bank:K2_GetActorRotation().Yaw
+  -- On the grid, square to it: the boxes only go on the grid.
+  local gx, gy = grid_corner()
+  local o = { x = gx + math.floor((t.Translation.X - gx) / 25 + 0.5) * 25, y = gy + math.floor((t.Translation.Y - gy) / 25 + 0.5) * 25,
+    z = t.Translation.Z, yaw = math.floor(yaw / 90 + 0.5) * 90 }
+  local plan = Bank.layout(o, n)
+  local builder = pc:GetBuilder()
+  -- Full refund. The bank shrinks away for about 0.4 s and blocks the first desk's place until then, so the rest is
+  -- built a second later.
+  with_reach(function() builder:ServerRequestRemove(bank) end)
+  DCT.after(1000, function()
+    local ok, e = pcall(function() finish_bank(pc, o, n, plan) end)
+    if not ok then DCT.warn("desk bank: %s", tostring(e)) end
+  end)
+end
+
+finish_bank = function(pc, o, n, plan)
+  local builder, z, b = pc:GetBuilder(), o.z, plan.box
+  local desks, boxes, why = {}, {}, nil
+  local function failed() if last_build and last_build.reason ~= "" then why = last_build.reason end end
+  with_reach(function()
+    for i, d in ipairs(plan.desks) do
+      builder:ServerRequestPlace(build_def("Workstation"), at_transform(d.x, d.y, z, d.yaw), GRID_MODE, nil, nil, 0)
+      desks[i] = placed_at("Workstation", d.x, d.y)
+      if not desks[i] then failed() end
+    end
+    -- The switch on the floor, the power box on top of it through the switch's stack point.
+    builder:ServerRequestPlace(build_def(BOX_ITEM.data), at_transform(b.x, b.y, z, b.yaw), GRID_MODE, nil, nil, 0)
+    boxes.data = placed_at(BOX_ITEM.data, b.x, b.y)
+    if boxes.data then
+      local sp = boxes.data.StackPoint
+      local sz = valid(sp) and sp:K2_GetComponentLocation().Z or z
+      builder:ServerRequestPlace(build_def(BOX_ITEM.power), at_transform(b.x, b.y, sz, b.yaw), GRID_MODE,
+        valid(sp) and sp or nil, nil, 0)
+      boxes.power = placed_at(BOX_ITEM.power, b.x, b.y)
+      if not boxes.power then failed() end
+    else
+      failed()
+    end
+  end)
+  local placed = 0
+  for i = 1, #plan.desks do if desks[i] then placed = placed + 1 end end
+  local nboxes = (boxes.power and 1 or 0) + (boxes.data and 1 or 0)
+  if placed < #plan.desks or nboxes < 2 then
+    -- Not all of it fits: take back what was placed (full refund), so no half bank without cables is left.
+    with_reach(function()
+      for _, a in ipairs({ boxes.power, boxes.data }) do if valid(a) then builder:ServerRequestRemove(a) end end
+      for i = 1, #plan.desks do if valid(desks[i]) then builder:ServerRequestRemove(desks[i]) end end
+    end)
+    DCT.log("desk bank 2x%d at %.0f,%.0f yaw %.0f does not fit: %d of %d desks, %d of 2 boxes (%s); taken back",
+      n, o.x, o.y, o.yaw, placed, #plan.desks, nboxes, why or "blocked")
+    toast(string.format("The desk bank doesn't fit here: %s. Nothing was built.", why or "something is in the way"), true)
+    return
+  end
+  local cabled = 0
+  for i, d in ipairs(plan.desks) do
+    for kind, box in pairs(boxes) do
+      local ok, e = pcall(lay_cable, desks[i], Bank.KIND[kind], box, d.outlet, plan.cables[i][kind])
+      if ok then cabled = cabled + 1 else DCT.warn("bank cable: %s", tostring(e)) end
+    end
+  end
+  DCT.log("desk bank 2x%d at %.0f,%.0f yaw %.0f: %d desks, %d boxes, %d cables", n, o.x, o.y, o.yaw, placed, nboxes, cabled)
+  toast("Desk bank built. Run power and network into the two boxes at its end.")
+  -- The game lowers the stacked power box into the switch a moment after placing it: lift it once that happened.
+  local power, switch = boxes.power, boxes.data
+  for _, ms in ipairs({ 1000, 3000 }) do
+    DCT.after(ms, function()
+      if not (valid(power) and valid(switch)) then return end
+      local ok, e = pcall(lift_onto, power, switch)
+      if not ok then DCT.warn("power box lift: %s", tostring(e)) end
+    end)
+  end
+end
+
 -- Open and close --------------------------------------------------------------------------------
 
 local function close_all()
@@ -828,6 +1030,23 @@ local function tick()
   local mine = has_mark(gs, MARK)
   local ok, e = pcall(Card.update, card_state(gs, host, mine))
   if not ok and not S.card_warned then S.card_warned = true; DCT.warn("card: %s", tostring(e)) end
+  if host then                                                -- desk banks just placed: built for real
+    for n = 1, Bank.MAX do
+      local ok3, banks = pcall(DCT.placed, Bank.id(n))
+      if ok3 and banks and #banks > 0 then
+        local pc = current_player(gs)
+        S.banks_seen = S.banks_seen or {}
+        for _, b in ipairs(banks) do
+          local key = valid(b) and b:GetAddress()
+          if pc and key and not S.banks_seen[key] then           -- once: it stays listed while it shrinks away
+            S.banks_seen[key] = true
+            local ok4, e4 = pcall(build_bank, pc, b, n)
+            if not ok4 then DCT.warn("desk bank: %s", tostring(e4)) end
+          end
+        end
+      end
+    end
+  end
   if not host or S.failed then return end                     -- guests: not supported yet
   all_layouts()                                               -- read the halls before any wall is changed
   local loc = hall_in_use()
@@ -940,6 +1159,51 @@ DCT.test("game: hall area readable (staff only walk inside it)", function()
     assert(s.Y == H.size.Y + 2 * H.layout.extend, "area not stretched over the office")
   end
   return string.format("%s area %.0f x %.0f", short_name(loc), s.X, s.Y)
+end)
+
+DCT.test("bank: 2 x N desks back to back on the grid, box at the end, a cable to every desk", function()
+  local function on_line(v) local r = v % 25; return r < 0.01 or r > 24.99 end
+  for n = 1, Bank.MAX do
+    for _, yaw in ipairs({ 0, 90, 180, -90 }) do
+      local o = { x = 1000, y = 500, z = 0.6, yaw = yaw }
+      local plan = Bank.layout(o, n)
+      assert(#plan.desks == 2 * n, "desk count")
+      local outlets = {}
+      for i, d in ipairs(plan.desks) do
+        assert(on_line(d.x) and on_line(d.y), "desk " .. i .. " off the grid")
+        assert(not outlets[d.outlet] and d.outlet >= 0 and d.outlet <= 7, "outlet " .. d.outlet .. " used twice or out of range")
+        outlets[d.outlet] = true
+        for j = 1, i - 1 do                                   -- desks don't overlap (150 cm footprints)
+          local e = plan.desks[j]
+          assert(math.max(math.abs(d.x - e.x), math.abs(d.y - e.y)) >= 150 - 0.01, "desks " .. j .. " and " .. i .. " overlap")
+        end
+        for _, kind in ipairs({ "power", "data" }) do
+          local c = plan.cables[i][kind]
+          assert(#c == 5, "cable " .. i .. " " .. kind)
+          local last = c[#c]                                  -- the cable ends 7.5 cm short of the desk's socket
+          local port = Bank.DESK_PORT[kind]
+          local r = math.rad(d.yaw)
+          local sx = d.x + port.x * math.cos(r) - port.y * math.sin(r)
+          local sy = d.y + port.x * math.sin(r) + port.y * math.cos(r)
+          assert(math.abs(math.sqrt((last.x - sx)^2 + (last.y - sy)^2) - Bank.LEAD / 2) < 0.01, "cable " .. i .. " " .. kind .. " misses the socket")
+        end
+      end
+      assert(on_line(plan.box.x) and on_line(plan.box.y), "box off the grid")
+      assert(o.x == 1000 and o.y == 500, "the bank's place changed")
+    end
+  end
+  return string.format("2x1..2x%d in 4 turns checked", Bank.MAX)
+end)
+
+DCT.test("bank: items and the bank buildables readable", function()
+  for _, n in ipairs({ "Workstation", "PowerDistributor8", "NetworkSwitch8" }) do assert(build_def(n), n .. " not found") end
+  local costs = {}
+  for n = 1, Bank.MAX do
+    local b = DCT.buildable(Bank.id(n))
+    assert(b, Bank.id(n) .. " is not in the build menu")
+    costs[#costs + 1] = tostring(b.Cost)
+  end
+  return "banks cost " .. table.concat(costs, ", ")
 end)
 
 DCT.test("game: move request and build reach readable", function()

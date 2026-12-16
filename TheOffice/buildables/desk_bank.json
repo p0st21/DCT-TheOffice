@@ -1,0 +1,36 @@
+{
+  "buildables": [
+    {
+      "id": "DeskBank2x1",
+      "base": "Workstation",
+      "name": "Desk bank 2 x 1",
+      "description": "Two workstations back to back, already cabled. Where you place it is the first desk; the second goes behind it, and the power box and network switch at its right end. Becomes normal workstations when placed.",
+      "price": 5900,
+      "refund": 1
+    },
+    {
+      "id": "DeskBank2x2",
+      "base": "Workstation",
+      "name": "Desk bank 2 x 2",
+      "description": "Four workstations in two rows back to back, already cabled. Where you place it is the first desk; the bank grows to its right and behind it, with the power box and network switch at the right end. Becomes normal workstations when placed.",
+      "price": 10900,
+      "refund": 1
+    },
+    {
+      "id": "DeskBank2x3",
+      "base": "Workstation",
+      "name": "Desk bank 2 x 3",
+      "description": "Six workstations in two rows back to back, already cabled. Where you place it is the first desk; the bank grows to its right and behind it, with the power box and network switch at the right end. Becomes normal workstations when placed.",
+      "price": 15900,
+      "refund": 1
+    },
+    {
+      "id": "DeskBank2x4",
+      "base": "Workstation",
+      "name": "Desk bank 2 x 4",
+      "description": "Eight workstations in two rows back to back, already cabled. Where you place it is the first desk; the bank grows to its right and behind it, with the power box and network switch at the right end. Becomes normal workstations when placed.",
+      "price": 20900,
+      "refund": 1
+    }
+  ]
+}
