@@ -8,10 +8,21 @@ sofas and plants.
 
 ## What you get
 
-- **An office room**, 9 x 7 m, behind the south wall of the hall you play in, with carpet, walls, a ceiling and
-  ceiling lights. The door is on the south wall, 1.9 m from the west corner.
-- **A 90 x 210 cm doorway** with a wooden frame. By default it shows a **live view** of the other side: from the hall
-  you see into the office, and from the office you see into the hall.
+- **An office room** behind the south wall of the hall you play in, with carpet, walls, a ceiling and ceiling
+  lights. The door is on the south wall, 1.9 m from the west corner. The office grows with your hall:
+
+  | Hall | Office |
+  |---|---|
+  | Garage | 7 x 7 m |
+  | Warehouse | 9 x 7 m |
+  | Logistics | 13 x 8 m |
+  | Datacenter | 18 x 10 m |
+
+- **Moves along when you upgrade your hall:** what you built in the office, the wall sockets and the staff sitting
+  there move to the same places in the new, bigger office.
+- **A 110 x 210 cm doorway** with a wooden frame. By default it shows a **live view** of the other side when you are
+  near it: from the hall you see into the office, and from the office you see into the hall. From further away it
+  shows a closed wooden door.
 - **Power and data through the wall:** a power socket and a data socket on the hall wall next to the door, and the
   matching sockets on the office side. Plug your hall's power and network in on one side and cable your
   workstations on the other.
@@ -90,14 +101,21 @@ In the DCT Launcher, or in `DCTMods/TheOffice/config.json`:
   want none of it, switch it off.
 - The doorway is drawn by the mod: the hall's own wall is one 3D model that can't be cut, so the live view shows the
   other side on a panel in the opening.
+- Staff only go where the game counts as part of the hall. While the office is open, the mod makes the hall's area
+  cover it (and the same depth past the north wall, where nobody can go). Without the mod, staff at office desks
+  can't reach them.
+- When you upgrade your hall, the move into the new office happens once. Something whose new place is blocked stays
+  where it was, and a message tells you how many things moved.
 
 ## Tested
 
-In single player, in the **Garage** hall: buying, the room, the doorway with live view and door, building
-workstations inside (staff can reach them), the wall sockets carrying power and network, and loading the save
-again.
+In single player: buying, the room and the doorway (live view, door, door from far away) in all four halls;
+building workstations inside, with staff walking in and working, and the wall sockets carrying power and network;
+upgrading Garage to Warehouse to Logistics to Datacenter, with the office's things and sockets moving along; loading
+the save again.
 
-Not tested yet: the Warehouse, Logistics and Datacenter halls, moving to a bigger hall after buying, and co-op.
+Staff moving along with their desks during an upgrade was only tested by moving one desk; the full upgrade with it
+was not tested yet. Co-op is not tested.
 
 ## Co-op
 
