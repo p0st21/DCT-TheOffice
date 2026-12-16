@@ -47,6 +47,8 @@ function Portal.create(o)
   c.bCaptureOnMovement = false
   pcall(function() c.MaxViewDistanceOverride = o.view end)
   for _, h in ipairs(o.hide or {}) do pcall(function() c:HideComponent(h) end) end
+  -- The other side's door leaf stands in this camera's way: a block, seen from both sides.
+  for _, a in ipairs(o.hide_actors or {}) do pcall(function() c:HideActorComponents(a, false) end) end
 
   local panel = o.world:SpawnActor(StaticFindObject("/Script/Engine.StaticMeshActor"),
     { X = (d.x1 + d.x2) / 2, Y = o.plane, Z = (d.z1 + d.z2) / 2 }, { Pitch = 0, Yaw = 0, Roll = 0 })
@@ -64,7 +66,17 @@ function Portal.create(o)
   panel:K2_SetActorRotation(o.side > 0 and { Pitch = 0, Yaw = 0, Roll = 90 } or { Pitch = 0, Yaw = 180, Roll = 90 }, false)
   panel:SetActorScale3D({ X = (d.x2 - d.x1) / 100, Y = (d.z2 - d.z1) / 100, Z = 1 })
 
-  return { cam = cam, comp = c, rt = rt, door = d, side = o.side, plane = o.plane, cut = o.cut, on = false }
+  local v = { cam = cam, panel = panel, comp = c, rt = rt, door = d, side = o.side, plane = o.plane, cut = o.cut,
+    leaf = o.leaf or {}, on = false }
+  Portal.show(v, false)
+  return v
+end
+
+-- on: the live picture; off: the closed door (o.leaf), as seen from far away. The panel holds the last picture,
+-- so without a leaf it would show an old or black picture while the camera rests.
+function Portal.show(v, on)
+  pcall(function() v.panel:SetActorHiddenInGame(not on) end)
+  for _, a in ipairs(v.leaf) do pcall(function() a:SetActorHiddenInGame(on) end) end
 end
 
 -- Every frame: the camera of the side the player is on follows the eye; the other one rests.
@@ -77,7 +89,11 @@ function Portal.update(views, eye, look)
       local far = mx * mx + my * my > Portal.RANGE * Portal.RANGE
       local facing = look.X * mx + look.Y * my > 0          -- the door is in front of the camera
       local on = dist > Portal.MIN and not far and facing
-      if on ~= v.on then v.on = on; v.comp.bCaptureEveryFrame = on end
+      if on ~= v.on then
+        v.on = on
+        v.comp.bCaptureEveryFrame = on
+        if not on then Portal.show(v, false) end            -- shown again after the first new picture, below
+      end
       if on then
         local near = (eye.Y - v.cut) * v.side
         local b, t = d.z1 - eye.Z, d.z2 - eye.Z
@@ -87,6 +103,11 @@ function Portal.update(views, eye, look)
           v.comp.CustomProjectionMatrix = Portal.matrix(dist, near, eye.X - d.x2, eye.X - d.x1, b, t)
         end
         v.cam:K2_SetActorLocation({ X = eye.X, Y = eye.Y, Z = eye.Z }, false, {}, false)
+        -- The panel comes back one frame after the camera starts, so it never shows the picture from last time.
+        if not v.shown then v.shown = 0 end
+        if v.shown < 2 then v.shown = v.shown + 1; if v.shown == 2 then Portal.show(v, true) end end
+      elseif v.shown then
+        v.shown = nil
       end
     end
   end

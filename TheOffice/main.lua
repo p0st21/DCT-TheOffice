@@ -238,6 +238,16 @@ local function build_doorway(L)
   block(list, d.x1, office_face, FLOOR, d.x2, L.wall_inner, FLOOR + 0.8, LINING, false)
   architrave(list, d, L.wall_inner, 1)
   architrave(list, d, office_face, -1)
+  -- A door leaf on each face. With the live view it shows only from far away (or while the view's camera rests),
+  -- so the doorway never looks like a black hole.
+  local function leaf_of(face, out)
+    local first = #list + 1
+    leaf(list, d, face, out)
+    local mine = {}
+    for i = first, #list do mine[#mine + 1] = list[i] end
+    return mine
+  end
+  local hall_leaf, office_leaf = leaf_of(L.wall_inner, 1), leaf_of(office_face, -1)
   S.views = nil
   if live_view then
     local door = { x1 = d.x1, x2 = d.x2, z1 = FLOOR, z2 = d.height }
@@ -245,17 +255,18 @@ local function build_doorway(L)
       S.views = {
         -- From the hall: the panel just in front of the hall's wall; the cut just behind that wall's face.
         Portal.create({ world = S.world_obj, door = door, side = 1, plane = L.wall_inner + 2, cut = L.wall_inner - 0.5,
-          view = 2000, hide = hall_models(), list = list, pixels = 1024 }),
+          view = 2000, hide = hall_models(), list = list, pixels = 1024, leaf = hall_leaf, hide_actors = office_leaf }),
         -- From the office: the hall model is what we want to see, so only its outer face is cut away.
         Portal.create({ world = S.world_obj, door = door, side = -1, plane = office_face - 1, cut = L.wall_outer + 1,
-          view = 6000, list = list, pixels = 1024 }),
+          view = 6000, list = list, pixels = 1024, leaf = office_leaf, hide_actors = hall_leaf }),
       }
     end)
-    if not ok then S.views = nil; DCT.warn("no live view, using doors: %s", tostring(e)) end
-  end
-  if not S.views then
-    leaf(list, d, L.wall_inner, 1)
-    leaf(list, d, office_face, -1)
+    if not ok then
+      S.views = nil
+      DCT.warn("no live view, using doors: %s", tostring(e))
+      for _, a in ipairs(hall_leaf) do pcall(function() a:SetActorHiddenInGame(false) end) end
+      for _, a in ipairs(office_leaf) do pcall(function() a:SetActorHiddenInGame(false) end) end
+    end
   end
 end
 
