@@ -22,9 +22,10 @@ sofas and plants.
   there move to the same places in the new, bigger office.
 - **A 110 x 210 cm doorway** with a wooden frame. By default it shows a **live view** of the other side when you are
   near it: from the hall you see into the office, and from the office you see into the hall. From further away it
-  shows a closed wooden door.
+  shows a closed wooden door. An **OFFICE** plaque hangs above it on the hall side.
 - **Power and data through the wall:** a power socket and a data socket on the hall wall next to the door, and the
-  matching sockets on the office side. Plug your hall's power and network in on one side and cable your
+  matching sockets on the office side, each marked by a sign above it on both sides (a yellow lightning bolt for
+  power, a green network symbol for data). Plug your hall's power and network in on one side and cable your
   workstations on the other.
 - **Building inside:** everything the build menu offers can be placed in the office as in the hall. Workstations
   work too: staff can walk in.
@@ -132,7 +133,8 @@ In the DCT Launcher, or in `DCTMods/TheOffice/config.json`:
 
 ## Tested
 
-In single player: buying, the room and the doorway (live view, door, door from far away) in all four halls;
+In single player: buying, the room and the doorway (live view, door, door from far away) in all four halls; the
+plaque and the socket signs on both sides in the Datacenter hall;
 building workstations inside, with staff walking in and working, and the wall sockets carrying power and network;
 upgrading Garage to Warehouse to Logistics to Datacenter, with the office's things and sockets moving along; loading
 the save again. Desk banks: placing 2 x 1, 2 x 2 and 2 x 4, the cables showing and staying after loading the save, the power
