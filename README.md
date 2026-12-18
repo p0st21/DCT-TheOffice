@@ -37,7 +37,7 @@ sofas and plants.
 - **Desk banks:** four new build items, **Desk bank 2 x 1** to **Desk bank 2 x 4**: two rows of workstations back
   to back, already cabled to an 8-way power box and an 8-way network switch at the end of the bank. Plug power and
   network into those two boxes and every desk in the bank is connected. They work anywhere you can build, office
-  or not.
+  or not. **Desk row 1 x 2** to **1 x 6** do the same with one row of desks side by side, for along a wall.
 - **HR staff:** a seventh kind of staff next to the game's six. HR people sit at a workstation like anyone else but
   do no work points: while they are at work, the whole team's mood goes up, and people joining or leaving upset the
   team less. With the mod's code patches allowed, HR has its own card on the game's Staff page, with candidates and
@@ -131,8 +131,13 @@ wooden door that you walk through.
 4. Run one power cable into the power box (on top) and one network cable into the switch (below) at the end of the
    bank.
 
-If the whole bank doesn't fit where you put it (a wall, the edge of the build area, something in the way), nothing
-is built, you get your money back and a message says why.
+**Desk rows** work the same way with one row: pick **Desk row 1 x 2** up to **1 x 6** (that many desks side by side).
+The row grows to the first desk's right, the two boxes stand in line with the desks at the right-hand end, and the
+cables run in the 25 cm the game keeps free behind the desks' sockets, so a row can stand along a wall with just that
+gap. Prices: $2,500 per desk plus $900 for the boxes ($5,900 for 1 x 2 up to $15,900 for 1 x 6).
+
+If the whole bank or row doesn't fit where you put it (a wall, the edge of the build area, something in the way),
+nothing is built, you get your money back and a message says why.
 
 ### HR staff
 
@@ -222,7 +227,8 @@ plaque and the socket signs on both sides in the Datacenter hall;
 building workstations inside, with staff walking in and working, and the wall sockets carrying power and network;
 upgrading Garage to Warehouse to Logistics to Datacenter, with the office's things and sockets moving along; loading
 the save again. Desk banks: placing 2 x 1, 2 x 2 and 2 x 4, the cables showing and staying after loading the save, the power
-box sitting on the switch, and a bank that doesn't fit being taken back.
+box sitting on the switch, and a bank that doesn't fit being taken back. Desk rows: placing 1 x 3 and 1 x 6, power and
+network fed into the boxes lighting up the desks, and a 1 x 5 that didn't fit being taken back.
 
 Second floor (Datacenter hall): buying it, the stairs and the balcony with the live view, placing and moving
 workstations upstairs (also above desks downstairs), cables from the upstairs sockets powering a desk, and a worker

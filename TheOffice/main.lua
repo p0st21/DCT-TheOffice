@@ -1071,25 +1071,25 @@ end) end)
 
 local finish_bank                                           -- below: the second step
 
-local function build_bank(pc, bank, n)
+local function build_bank(pc, bank, n, rows)
   local t = bank:GetTransform()
   local yaw = bank:K2_GetActorRotation().Yaw
   -- On the grid, square to it: the boxes only go on the grid.
   local gx, gy = grid_corner()
   local o = { x = gx + math.floor((t.Translation.X - gx) / 25 + 0.5) * 25, y = gy + math.floor((t.Translation.Y - gy) / 25 + 0.5) * 25,
     z = t.Translation.Z, yaw = math.floor(yaw / 90 + 0.5) * 90 }
-  local plan = Bank.layout(o, n)
+  local plan = Bank.layout(o, n, rows)
   local builder = pc:GetBuilder()
   -- Full refund. The bank shrinks away for about 0.4 s and blocks the first desk's place until then, so the rest is
   -- built a second later.
   with_reach(function() builder:ServerRequestRemove(bank) end)
   DCT.after(1000, function()
-    local ok, e = pcall(function() finish_bank(pc, o, n, plan) end)
+    local ok, e = pcall(function() finish_bank(pc, o, Bank.id(n, rows), plan) end)
     if not ok then DCT.warn("desk bank: %s", tostring(e)) end
   end)
 end
 
-finish_bank = function(pc, o, n, plan)
+finish_bank = function(pc, o, name, plan)
   local builder, z, b = pc:GetBuilder(), o.z, plan.box
   local desks, boxes, why = {}, {}, nil
   local function failed() if last_build and last_build.reason ~= "" then why = last_build.reason end end
@@ -1122,8 +1122,8 @@ finish_bank = function(pc, o, n, plan)
       for _, a in ipairs({ boxes.power, boxes.data }) do if valid(a) then builder:ServerRequestRemove(a) end end
       for i = 1, #plan.desks do if valid(desks[i]) then builder:ServerRequestRemove(desks[i]) end end
     end)
-    DCT.log("desk bank 2x%d at %.0f,%.0f yaw %.0f does not fit: %d of %d desks, %d of 2 boxes (%s); taken back",
-      n, o.x, o.y, o.yaw, placed, #plan.desks, nboxes, why or "blocked")
+    DCT.log("%s at %.0f,%.0f yaw %.0f does not fit: %d of %d desks, %d of 2 boxes (%s); taken back",
+      name, o.x, o.y, o.yaw, placed, #plan.desks, nboxes, why or "blocked")
     toast(string.format("The desk bank doesn't fit here: %s. Nothing was built.", why or "something is in the way"), true)
     return
   end
@@ -1134,7 +1134,7 @@ finish_bank = function(pc, o, n, plan)
       if ok then cabled = cabled + 1 else DCT.warn("bank cable: %s", tostring(e)) end
     end
   end
-  DCT.log("desk bank 2x%d at %.0f,%.0f yaw %.0f: %d desks, %d boxes, %d cables", n, o.x, o.y, o.yaw, placed, nboxes, cabled)
+  DCT.log("%s at %.0f,%.0f yaw %.0f: %d desks, %d boxes, %d cables", name, o.x, o.y, o.yaw, placed, nboxes, cabled)
   toast("Desk bank built. Run power and network into the two boxes at its end.")
   -- The game lowers the stacked power box into the switch a moment after placing it: lift it once that happened.
   local power, switch = boxes.power, boxes.data
@@ -1396,7 +1396,7 @@ local function wanted_shape(def, x, y, yaw, src)
     end
   end
   local name = valid(def) and def:GetFName():ToString() or ""
-  if #cells == 0 and (name:find("Workstation") or name:find("DeskBank")) then
+  if #cells == 0 and (name:find("Workstation") or name:find("DeskBank") or name:find("DeskRow")) then
     local a = math.rad(yaw)
     local c, s = math.cos(a), math.sin(a)
     for _, lp in ipairs(KNOWN_PORTS) do
@@ -1476,8 +1476,9 @@ local function tick()
   local ok, e = pcall(Card.update, state)
   if not ok and not S.card_warned then S.card_warned = true; DCT.warn("card: %s", tostring(e)) end
   if host then                                                -- desk banks just placed: built for real
-    for n = 1, Bank.MAX do
-      local ok3, banks = pcall(DCT.placed, Bank.id(n))
+    for _, kind in ipairs(Bank.kinds()) do
+      local n, rows = kind.n, kind.rows
+      local ok3, banks = pcall(DCT.placed, Bank.id(n, rows))
       if ok3 and banks and #banks > 0 then
         local pc = current_player(gs)
         S.banks_seen = S.banks_seen or {}
@@ -1485,7 +1486,7 @@ local function tick()
           local key = valid(b) and b:GetAddress()
           if pc and key and not S.banks_seen[key] then           -- once: it stays listed while it shrinks away
             S.banks_seen[key] = true
-            local ok4, e4 = pcall(build_bank, pc, b, n)
+            local ok4, e4 = pcall(build_bank, pc, b, n, rows)
             if not ok4 then DCT.warn("desk bank: %s", tostring(e4)) end
           end
         end
@@ -1709,13 +1710,18 @@ DCT.test("game: the upper floor fits the hall (ceiling, build zone, navigation)"
   return string.format("office up to %.0f cm, navigation bounds up to %.0f", top, o.Z + e.Z)
 end)
 
-DCT.test("bank: 2 x N desks back to back on the grid, box at the end, a cable to every desk", function()
+DCT.test("bank: 2 x N and 1 x N desks on the grid, box at the end, a cable to every desk", function()
   local function on_line(v) local r = v % 25; return r < 0.01 or r > 24.99 end
-  for n = 1, Bank.MAX do
+  for _, kind in ipairs(Bank.kinds()) do
+    local n, rows = kind.n, kind.rows
     for _, yaw in ipairs({ 0, 90, 180, -90 }) do
       local o = { x = 1000, y = 500, z = 0.6, yaw = yaw }
-      local plan = Bank.layout(o, n)
-      assert(#plan.desks == 2 * n, "desk count")
+      local plan = Bank.layout(o, n, rows)
+      assert(#plan.desks == rows * n, Bank.id(n, rows) .. ": desk count")
+      if rows == 1 then                                       -- one row: the box clears the last desk
+        local last = plan.desks[#plan.desks]
+        assert(math.max(math.abs(plan.box.x - last.x), math.abs(plan.box.y - last.y)) >= 75 + 28, "box on the last desk")
+      end
       local outlets = {}
       for i, d in ipairs(plan.desks) do
         assert(on_line(d.x) and on_line(d.y), "desk " .. i .. " off the grid")
@@ -1740,15 +1746,16 @@ DCT.test("bank: 2 x N desks back to back on the grid, box at the end, a cable to
       assert(o.x == 1000 and o.y == 500, "the bank's place changed")
     end
   end
-  return string.format("2x1..2x%d in 4 turns checked", Bank.MAX)
+  return string.format("2x1..2x%d and 1x%d..1x%d in 4 turns checked", Bank.MAX, Bank.ROW_MIN, Bank.ROW_MAX)
 end)
 
 DCT.test("bank: items and the bank buildables readable", function()
   for _, n in ipairs({ "Workstation", "PowerDistributor8", "NetworkSwitch8" }) do assert(build_def(n), n .. " not found") end
   local costs = {}
-  for n = 1, Bank.MAX do
-    local b = DCT.buildable(Bank.id(n))
-    assert(b, Bank.id(n) .. " is not in the build menu")
+  for _, kind in ipairs(Bank.kinds()) do
+    local id = Bank.id(kind.n, kind.rows)
+    local b = DCT.buildable(id)
+    assert(b, id .. " is not in the build menu")
     costs[#costs + 1] = tostring(b.Cost)
   end
   return "banks cost " .. table.concat(costs, ", ")
