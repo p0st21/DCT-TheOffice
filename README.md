@@ -31,7 +31,8 @@ sofas and plants.
   work too: staff can walk in.
 - **A second floor** (bought separately, once the office is yours): an upper storey over the whole office, reached
   by a stairwell built onto the office's west side, with its own ceiling lights. Through a second door above the
-  office door you step out onto a **balcony over your hall** (with a railing). The wall sockets get a second power
+  office door you step out onto a **balcony over your hall** (with a railing); switch it off on the Office card if
+  you'd rather keep the hall wall closed. The wall sockets get a second power
   and data socket upstairs, right above the ones on the ground floor, so you can cable desks on both floors.
 - **Desk banks:** four new build items, **Desk bank 2 x 1** to **Desk bank 2 x 4**: two rows of workstations back
   to back, already cabled to an 8-way power box and an 8-way network switch at the end of the bank. Plug power and
@@ -114,6 +115,9 @@ wooden door that you walk through.
    (live view or door) like the office door.
 4. The upstairs power and data sockets sit on the wall above the ground floor ones. Cable your upstairs desks from
    them.
+5. Once the second floor is yours, the Office card's second button switches the balcony: **Balcony: on** or
+   **Balcony: off**. Off removes the balcony and the door out to it, and the upstairs wall is closed. Anything you
+   built on the balcony stays where it was, in the air, so move it off before switching the balcony off.
 
 ### Desk banks
 
@@ -164,6 +168,7 @@ In the DCT Launcher, or in `DCTMods/TheOffice/config.json`:
 | Price of the office | $2,500,000 | |
 | Price of the second floor | $1,500,000 | Bought on the Office card once the office is yours |
 | Doorway | Live view | **Live view** or **Door**. The Office card switches it too |
+| Balcony over the hall (second floor) | on | The balcony and the upstairs door to it. The Office card switches it too |
 | Ceiling lights in the office | on | |
 | Power and data sockets through the wall | on | Placed once per hall |
 | HR: mood bonus per HR person | 5 | 0 to 20; the team gets at most three times this |
@@ -222,7 +227,9 @@ box sitting on the switch, and a bank that doesn't fit being taken back.
 Second floor (Datacenter hall): buying it, the stairs and the balcony with the live view, placing and moving
 workstations upstairs (also above desks downstairs), cables from the upstairs sockets powering a desk, and a worker
 taking an upstairs desk (the game's way, see above). With the code patch: workers walking up the stairs to moved
-upstairs desks and sitting down, and workers downstairs still walking to their desks normally. The second floor in the smaller halls and moving it along with an
+upstairs desks and sitting down, and workers downstairs still walking to their desks normally. Switching the
+balcony off and on again from the Office card (the balcony and its door go and come back, the hall wall is closed
+while it is off). The second floor in the smaller halls and moving it along with an
 upgrade were not tested yet.
 
 HR (Datacenter hall, with the code patches): the HR card on the Staff page with the hired count and the game's own

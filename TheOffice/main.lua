@@ -20,7 +20,8 @@ local Floors = require("floors")
 local HR = require("hr")
 
 local cfg = DCT.config({ price = 2500000, price_upper = 1500000, lights = true, ports = true, doorway = "live",
-  hr_mood = 5, hr_unrest = 10 })
+  balcony = true, hr_mood = 5, hr_unrest = 10 })
+cfg.balcony = cfg.balcony ~= false                  -- with the second floor: the balcony and its door, or a closed wall
 local price = math.floor(math.max(0, tonumber(cfg.price) or 2500000))
 local price_upper = math.floor(math.max(0, tonumber(cfg.price_upper) or 1500000))
 local live_view = cfg.doorway ~= "door"
@@ -441,10 +442,11 @@ local function build_balcony(L)
   end
 end
 
--- two: with the second floor, its stairs and the balcony.
-local function build_room(L, two)
+-- two: with the second floor and its stairs; balcony: with it also the balcony and the door out to it.
+local function build_room(L, two, balcony)
   local list, r, d, t = S.actors, L.room, L.door, Layout.WALL
   local U = L.upper
+  balcony = two and balcony
   local top = two and U.height or r.height                  -- top of the office's walls
   S.views = nil
   -- Not movable: in co-op the game sends positions relative to a movable floor (see OutdoorArea).
@@ -472,7 +474,7 @@ local function build_room(L, two)
   local y1, y2 = r.y2 - 3, r.y2
   block(list, r.x1, y1, FLOOR, d.x1, y2, top, WALL)
   block(list, d.x2, y1, FLOOR, r.x2, y2, top, WALL)
-  if two then
+  if balcony then
     block(list, d.x1, y1, d.height, d.x2, y2, U.door.z1, WALL)
     block(list, d.x1, y1, U.door.height, d.x2, y2, top, WALL)
   else
@@ -495,8 +497,10 @@ local function build_room(L, two)
   if two then
     lamps(list, r, U.height)
     build_stairs(L)
-    build_balcony(L)
-    build_doorway(L, U.door)
+    if balcony then
+      build_balcony(L)
+      build_doorway(L, U.door)
+    end
   end
   local ok, e = pcall(build_signs, L, two)
   if not ok then DCT.warn("signs: %s", tostring(e)) end
@@ -1152,21 +1156,23 @@ local function close_all()
     pcall(stretch_zone, H.layout, false)
   end
   pcall(set_staff_area, nil)
-  S.built, S.built_two = nil, nil
+  S.built, S.built_two, S.built_balcony = nil, nil, nil
 end
 
--- two: with the second floor.
+-- two: with the second floor (and the balcony if cfg.balcony).
 local function open_all(H, two)
   two = two == true
+  local balcony = two and cfg.balcony
   local changed = false
-  if S.built ~= H or S.built_two ~= two then
+  if S.built ~= H or S.built_two ~= two or S.built_balcony ~= balcony then
     if S.built then close_all() end
-    build_room(H.layout, two)
-    S.built, S.built_two = H, two
+    build_room(H.layout, two, balcony)
+    S.built, S.built_two, S.built_balcony = H, two, balcony
     changed = true
-    DCT.log("office built behind %s%s, %d objects", H.name, two and " with its second floor" or "", #S.actors)
+    DCT.log("office built behind %s%s, %d objects", H.name,
+      two and (balcony and " with its second floor and the balcony" or " with its second floor, no balcony") or "", #S.actors)
   end
-  if open_wall(H, two) then changed = true end
+  if open_wall(H, balcony) then changed = true end   -- the upper door through the hall's wall only with the balcony
   if stretch_zone(H.layout, true) then changed = true; DCT.log("build zone stretched over the office") end
   local ok, e = pcall(set_staff_area, H, two)
   if not ok then DCT.warn("staff area not set: %s", tostring(e))
@@ -1244,12 +1250,25 @@ local function toggle_view()
   DCT.log("live view %s", live_view and "on" or "off")
 end
 
+-- The balcony (and the upstairs door out to it) on or off, from the card. Kept in config.json like the live view.
+local function toggle_balcony()
+  cfg.balcony = not cfg.balcony
+  local ok, e = pcall(DCT.save_config, cfg)
+  if not ok then DCT.warn("setting not saved: %s", tostring(e)) end
+  local H, two = S.built, S.built_two
+  if H then                                                   -- rebuilt on the next tick too; now, so it shows at once
+    local ok2, e2 = pcall(open_all, H, two)
+    if not ok2 then S.failed = true; pcall(close_all); DCT.warn("office not rebuilt: %s", tostring(e2)) end
+  end
+  DCT.log("balcony %s", cfg.balcony and "on" or "off")
+end
+
 DCT.key("LEFT_MOUSE_BUTTON", function()
   local gs = current_game()
   if Card.button_hovered(1) then
     if gs and has_mark(gs, MARK) then toggle_view() else buy() end
   elseif Card.button_hovered(2) then
-    buy_upper()
+    if S.two then toggle_balcony() else buy_upper() end
   elseif Card.button_hovered(3) then
     if not HR.open() then DCT.toast("Close the other menu first", "warning") end
   end
@@ -1262,7 +1281,10 @@ local function card_state(gs, host, mine)
       "side of the doorway; without it the doorway has a door you walk through.", where),
       button = live_view and "Live view: on" or "Live view: off", enabled = host }
     if S.two then
-      state.meta = state.meta .. " Second floor: stairs on the west side, a balcony over the hall."
+      state.meta = state.meta .. " Second floor: stairs on the west side" ..
+        (cfg.balcony and ", a door upstairs to a balcony over the hall." or "; the balcony is off.")
+      state.button2 = cfg.balcony and "Balcony: on" or "Balcony: off"
+      state.enabled2 = host
     elseif host then
       state.meta = state.meta .. " Add a second floor with stairs, more sockets and a balcony over the hall."
       local afford = gs:CanAfford(price_upper)
