@@ -1159,10 +1159,14 @@ local function close_all()
   S.built, S.built_two, S.built_balcony = nil, nil, nil
 end
 
--- two: with the second floor (and the balcony if cfg.balcony).
+-- The balcony hangs in the hall: only the Datacenter hall (ceiling 9 m) is high enough for it and its door. Garage
+-- 4 m, Warehouse 6.5 m and Logistics 8 m keep their wall closed.
+local function balcony_hall(H) return H ~= nil and H.name:find("Datacenter") ~= nil end
+
+-- two: with the second floor (and the balcony if cfg.balcony and the hall has room for it).
 local function open_all(H, two)
   two = two == true
-  local balcony = two and cfg.balcony
+  local balcony = two and cfg.balcony and balcony_hall(H)
   local changed = false
   if S.built ~= H or S.built_two ~= two or S.built_balcony ~= balcony then
     if S.built then close_all() end
@@ -1268,7 +1272,7 @@ DCT.key("LEFT_MOUSE_BUTTON", function()
   if Card.button_hovered(1) then
     if gs and has_mark(gs, MARK) then toggle_view() else buy() end
   elseif Card.button_hovered(2) then
-    if S.two then toggle_balcony() else buy_upper() end
+    if not S.two then buy_upper() elseif balcony_hall(S.hall) then toggle_balcony() end
   elseif Card.button_hovered(3) then
     if not HR.open() then DCT.toast("Close the other menu first", "warning") end
   end
@@ -1280,13 +1284,17 @@ local function card_state(gs, host, mine)
     local state = { meta = string.format("Yours. The door is on the south wall of the %s. The live view shows the other " ..
       "side of the doorway; without it the doorway has a door you walk through.", where),
       button = live_view and "Live view: on" or "Live view: off", enabled = host }
-    if S.two then
+    if S.two and not balcony_hall(S.hall) then
+      state.meta = state.meta .. " Second floor: stairs on the west side. A balcony over the hall comes with the " ..
+        "Datacenter hall (this hall is too low for it)."
+    elseif S.two then
       state.meta = state.meta .. " Second floor: stairs on the west side" ..
         (cfg.balcony and ", a door upstairs to a balcony over the hall." or "; the balcony is off.")
       state.button2 = cfg.balcony and "Balcony: on" or "Balcony: off"
       state.enabled2 = host
     elseif host then
-      state.meta = state.meta .. " Add a second floor with stairs, more sockets and a balcony over the hall."
+      state.meta = state.meta .. " Add a second floor with stairs and more sockets" ..
+        (balcony_hall(S.hall) and ", and a balcony over the hall." or " (a balcony over the hall comes with the Datacenter hall).")
       local afford = gs:CanAfford(price_upper)
       local confirm = afford and os.clock() < S.confirm2_until
       state.button2 = (confirm and "Confirm " or "2nd floor ") .. money(price_upper)

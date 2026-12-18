@@ -32,7 +32,8 @@ sofas and plants.
 - **A second floor** (bought separately, once the office is yours): an upper storey over the whole office, reached
   by a stairwell built onto the office's west side, with its own ceiling lights. Through a second door above the
   office door you step out onto a **balcony over your hall** (with a railing); switch it off on the Office card if
-  you'd rather keep the hall wall closed. The wall sockets get a second power
+  you'd rather keep the hall wall closed. The balcony comes with the Datacenter hall only: the Garage, Warehouse and
+  Logistics halls are too low for it, and there the upstairs wall stays closed. The wall sockets get a second power
   and data socket upstairs, right above the ones on the ground floor, so you can cable desks on both floors.
 - **Desk banks:** four new build items, **Desk bank 2 x 1** to **Desk bank 2 x 4**: two rows of workstations back
   to back, already cabled to an 8-way power box and an 8-way network switch at the end of the bank. Plug power and
@@ -111,11 +112,11 @@ wooden door that you walk through.
    **Confirm** within a few seconds. The money is only taken if the floor could be built.
 2. The stairs are in a stairwell on the west side of the office: the opening is in the office's west wall, next to
    the hall's wall. They come out on the upper floor at the back of the office.
-3. Upstairs, the door above the office door leads onto the balcony in the hall. It follows the Doorway setting
+3. In the Datacenter hall, the door upstairs above the office door leads onto the balcony in the hall. It follows the Doorway setting
    (live view or door) like the office door.
 4. The upstairs power and data sockets sit on the wall above the ground floor ones. Cable your upstairs desks from
    them.
-5. Once the second floor is yours, the Office card's second button switches the balcony: **Balcony: on** or
+5. Once the second floor is yours, in the Datacenter hall the Office card's second button switches the balcony: **Balcony: on** or
    **Balcony: off**. Off removes the balcony and the door out to it, and the upstairs wall is closed. Anything you
    built on the balcony stays where it was, in the air, so move it off before switching the balcony off.
 
@@ -176,7 +177,7 @@ In the DCT Launcher, or in `DCTMods/TheOffice/config.json`:
 | Price of the office | $2,500,000 | |
 | Price of the second floor | $1,500,000 | Bought on the Office card once the office is yours |
 | Doorway | Live view | **Live view** or **Door**. The Office card switches it too |
-| Balcony over the hall (second floor) | on | The balcony and the upstairs door to it. The Office card switches it too |
+| Balcony over the hall (second floor) | on | The balcony and the upstairs door to it, Datacenter hall only. The Office card switches it too |
 | Ceiling lights in the office | on | |
 | Power and data sockets through the wall | on | Placed once per hall |
 | HR: mood bonus per HR person | 5 | 0 to 20; the team gets at most three times this |
