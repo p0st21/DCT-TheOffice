@@ -4,7 +4,7 @@
   "version": "0.2.1",
   "author": "p0st21",
   "description": "Buy an office room behind the south wall of your hall in the Locations tab, with power and data sockets through the wall, and furnish it with the game's desks, workstations and sofas. Adds pre-cabled desk banks (2 x 1 to 2 x 4).",
-  "min_modkit": "0.6.1",
+  "min_modkit": "0.8.4",
   "multiplayer": "host_only",
   "settings": [
     { "key": "price", "type": "number", "default": 2500000, "min": 0, "max": 100000000, "step": 100000, "unit": "$",

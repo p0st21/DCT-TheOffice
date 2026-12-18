@@ -45,7 +45,8 @@ local function money(n)
 end
 
 local function toast(text, warn)
-  pcall(function() DCT.player():ClientShowToast(warn and 2 or 1, FName("None"), FText(text), 0, 0) end)
+  local ok, e = pcall(DCT.toast, text, warn and "warning" or "success")
+  if not ok then DCT.warn("toast: %s", tostring(e)) end
 end
 
 -- After a load, the previous world's game state and player stay in memory for a while, and DCT.game_state() /
@@ -520,54 +521,20 @@ local function refresh_nav(H)
   return n
 end
 
--- Staff only set off for a desk if their way stays inside the hall: DCTLocation.Size, measured west from the actor
--- (which stands on the east wall) and both ways from its middle in y. Otherwise they say "I can't get through here!"
--- and stay at the entrance. So Size grows by the office's depth, north as well as south (it can't grow one way only);
--- north of the hall there is no floor and the wall is closed, so nobody goes there. Not saved: put back on close.
-local function stretch_size(H, to)
-  local loc = H.loc
-  if not valid(loc) then return false end
-  if to and not H.size then
-    local s = loc.Size
-    H.size = { X = s.X, Y = s.Y }
-    loc.Size = { X = s.X, Y = s.Y + 2 * H.layout.extend }
-    return true
-  elseif not to and H.size then
-    loc.Size = H.size
-    H.size = nil
-    return true
-  end
-  return false
-end
-
--- Staff only walk where the level's navigation bounds reach (NavMeshBounds_Staff ends at y -2050). The office of a
--- big hall is further south, so the bounds are stretched over it, and put back when the office closes.
--- Not saved: the level's own size comes back on every load.
-local NAV_MARGIN = 100
-
-local function stretch_nav(L, to)
-  local v = DCT.find_all("NavMeshBoundsVolume")[1]
-  local ns = DCT.find_all("NavigationSystemV1")[1]
-  if not (valid(v) and valid(ns)) then return false end
-  if to and not S.nav then
-    local o, e = {}, {}
-    v:GetActorBounds(false, o, e, false)
-    local south, want = o.Y - e.Y, L.room.y1 - NAV_MARGIN
-    if south <= want then return false end
-    local s, p = v:GetActorScale3D(), v:K2_GetActorLocation()
-    S.nav = { scale = { X = s.X, Y = s.Y, Z = s.Z }, loc = { X = p.X, Y = p.Y, Z = p.Z } }
-    local more = south - want
-    v.RootComponent:SetMobility(2)
-    v:SetActorScale3D({ X = s.X, Y = s.Y * (2 * e.Y + more) / (2 * e.Y), Z = s.Z })
-    v:K2_SetActorLocation({ X = p.X, Y = p.Y - more / 2, Z = p.Z }, false, {}, false)
-  elseif not to and S.nav then
-    v:SetActorScale3D(S.nav.scale)
-    v:K2_SetActorLocation(S.nav.loc, false, {}, false)
-    S.nav = nil
-  else
+-- Staff only set off for a desk if their way stays inside the hall's area (DCTLocation.Size), and only walk where the
+-- level's navigation bounds reach (NavMeshBounds_Staff ends at y -2050). DCT.staff_area stretches both over the
+-- office and puts them back on nil. The hall's area grows north as well as south (it can't grow one way only); north
+-- of the hall there is no floor and the wall is closed, so nobody goes there. Not saved: asked again after every load.
+-- Returns true when the area was asked for anew.
+local function set_staff_area(H)
+  if not H then
+    if S.area then S.area = nil; DCT.staff_area(nil) end
     return false
   end
-  ns:OnNavigationBoundsUpdated(v)
+  if S.area == H then return false end
+  local r = H.layout.room
+  DCT.staff_area({ r.x1, r.y1, r.x2, r.y2 })
+  S.area = H
   return true
 end
 
@@ -1011,9 +978,8 @@ local function close_all()
   for _, H in pairs(S.halls) do
     close_wall(H)
     pcall(stretch_zone, H.layout, false)
-    pcall(stretch_size, H, false)
   end
-  pcall(stretch_nav, nil, false)
+  pcall(set_staff_area, nil)
   S.built = nil
 end
 
@@ -1028,12 +994,12 @@ local function open_all(H)
   end
   if open_wall(H) then changed = true end
   if stretch_zone(H.layout, true) then changed = true; DCT.log("build zone stretched over the office") end
-  local ok0, e0 = pcall(stretch_size, H, true)
-  if not ok0 then DCT.warn("hall area not stretched: %s", tostring(e0))
-  elseif e0 then DCT.log("hall area stretched to %.0f x %.0f for staff", H.loc.Size.X, H.loc.Size.Y) end
-  local ok, e = pcall(stretch_nav, H.layout, true)
-  if not ok then DCT.warn("navigation bounds not stretched: %s", tostring(e))
-  elseif e then changed = true; DCT.log("navigation bounds stretched to y %.0f", H.layout.room.y1 - NAV_MARGIN) end
+  local ok, e = pcall(set_staff_area, H)
+  if not ok then DCT.warn("staff area not set: %s", tostring(e))
+  elseif e then
+    changed = true
+    DCT.log("staff area set over the office, hall area now %.0f x %.0f", H.loc.Size.X, H.loc.Size.Y)
+  end
   if changed then
     DCT.after(500, function() if S.built == H then DCT.log("navigation updated for %d parts", refresh_nav(H)) end end)
   end
@@ -1235,8 +1201,9 @@ DCT.test("game: hall area readable (staff only walk inside it)", function()
   local s = loc.Size
   assert(s.X > 0 and s.Y > 0, "no hall size")
   local H = S.built
-  if H and H.loc:GetAddress() == loc:GetAddress() and H.size then
-    assert(s.Y == H.size.Y + 2 * H.layout.extend, "area not stretched over the office")
+  if H and S.area == H and H.loc:GetAddress() == loc:GetAddress() then
+    local p, r = loc:K2_GetActorLocation(), H.layout.room
+    assert(s.X >= p.X - r.x1 and s.Y / 2 >= math.abs(r.y1 - p.Y), "area not stretched over the office")
   end
   return string.format("%s area %.0f x %.0f", short_name(loc), s.X, s.Y)
 end)
