@@ -76,8 +76,10 @@ local function build(p)
   pcall(function() root:SetBrush(milestones.Background) end)
   pcall(function() root:SetBrushColor(milestones.BrushColor) end)
   pcall(function() root:SetPadding(milestones.Padding) end)
+  -- Text on top over the whole width, the buttons in a row below it.
+  local col = new("/Script/UMG.VerticalBox", outer)
+  root:SetContent(col)
   local row = new("/Script/UMG.HorizontalBox", outer)
-  root:SetContent(row)
 
   local texts = new("/Script/UMG.VerticalBox", outer)
   local title = new("/Script/UMG.TextBlock", outer)
@@ -89,9 +91,9 @@ local function build(p)
   texts:AddChildToVerticalBox(title)
   local ms = texts:AddChildToVerticalBox(meta)
   pcall(function() ms:SetPadding({ Left = 0, Top = 4, Right = 0, Bottom = 0 }) end)
-  local ts = row:AddChildToHorizontalBox(texts)
-  pcall(function() ts:SetSize({ SizeRule = 1, Value = 1 }) end)              -- fill
-  pcall(function() ts:SetVerticalAlignment(2) end)
+  col:AddChildToVerticalBox(texts)
+  local rs = col:AddChildToVerticalBox(row)
+  pcall(function() rs:SetPadding({ Left = 0, Top = 12, Right = 0, Bottom = 0 }); rs:SetHorizontalAlignment(0) end)
 
   local function make_button(left)
     local button = nil
@@ -106,11 +108,11 @@ local function build(p)
     pcall(function() bs:SetPadding({ Left = left, Top = 0, Right = 0, Bottom = 0 }); bs:SetVerticalAlignment(2) end)
     return { button = button, label = label }
   end
-  local buttons = { make_button(16), make_button(8), make_button(8) }
+  local buttons = { make_button(0), make_button(8), make_button(8), make_button(8) }
 
   local slot = column:AddChildToVerticalBox(root)
   pcall(function() slot:SetPadding(milestones.Slot.Padding) end)
-  W = { page = p, root = root, title = title, meta = meta, buttons = buttons, shown = { {}, {}, {} } }
+  W = { page = p, root = root, title = title, meta = meta, buttons = buttons, shown = { {}, {}, {}, {} } }
   DCT.log("card added to the Locations page%s", title_like and "" or " (plain look)")
 end
 
@@ -126,7 +128,7 @@ local function show_button(b, s, text, enabled)
   end
 end
 
--- state: { meta = text, button = text, enabled = bool, button2/button3 = text or nil (hidden), enabled2/enabled3 = bool }
+-- state: { meta = text, button = text, enabled = bool, button2..button4 = text or nil (hidden), enabled2..enabled4 = bool }
 function Card.update(state)
   local p = page()
   if not p then return end
@@ -138,9 +140,10 @@ function Card.update(state)
   show_button(W.buttons[1], W.shown[1], state.button, state.enabled)
   show_button(W.buttons[2], W.shown[2], state.button2, state.enabled2)
   show_button(W.buttons[3], W.shown[3], state.button3, state.enabled3)
+  show_button(W.buttons[4], W.shown[4], state.button4, state.enabled4)
 end
 
--- True if button i (1 to 3) is under the mouse, shown and enabled.
+-- True if button i (1 to 4) is under the mouse, shown and enabled.
 function Card.button_hovered(i)
   local b, s = W and W.buttons[i or 1], W and W.shown[i or 1]
   if not b or not valid(b.button) or not s.vis or not s.enabled then return false end

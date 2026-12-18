@@ -18,6 +18,7 @@ local Portal = require("portal")
 local Bank = require("bank")
 local Floors = require("floors")
 local HR = require("hr")
+local Corner = require("corner")
 
 local cfg = DCT.config({ price = 2500000, price_upper = 1500000, lights = true, ports = true, doorway = "live",
   balcony = true, hr_mood = 5, hr_unrest = 10, hr_pizza = 25, hr_poach = 25 })
@@ -140,7 +141,7 @@ end
 -- Everything below belongs to one loaded world.
 local S = {}
 local function reset(world)
-  S = { world = world, halls = {}, actors = {}, confirm_until = 0, confirm2_until = 0 }
+  S = { world = world, halls = {}, actors = {}, confirm_until = 0, confirm2_until = 0, confirm3_until = 0 }
 end
 
 local function hall_info(loc)
@@ -966,13 +967,14 @@ local function at_transform(x, y, z, yaw)
     Scale3D = { X = 1, Y = 1, Z = 1 } }
 end
 
--- The placed thing of this kind (part of its class name) standing at x, y; the highest one if several.
-local function placed_at(kind, x, y)
+-- The placed thing of this kind (part of its class name) standing at x, y (and near z if given); the highest one if
+-- several.
+local function placed_at(kind, x, y, z)
   local best, bz
   for _, a in ipairs(placed_actors()) do
     local p = a:K2_GetActorLocation()
-    if math.abs(p.X - x) < 1 and math.abs(p.Y - y) < 1 and a:GetClass():GetFName():ToString():find(kind)
-        and (not bz or p.Z > bz) then
+    if math.abs(p.X - x) < 1 and math.abs(p.Y - y) < 1 and (not z or math.abs(p.Z - z) < 30)
+        and a:GetClass():GetFName():ToString():find(kind) and (not bz or p.Z > bz) then
       best, bz = a, p.Z
     end
   end
@@ -1147,6 +1149,135 @@ finish_bank = function(pc, o, name, plan)
   end
 end
 
+-- Break corner (corner.lua): the game's own items are placed and charged one by one, so they are ordinary items in
+-- the save. Coffee corner and sofas or nothing (taken back, full refund); the rest if it fits.
+-- Returns true if built, or false and the reason.
+local function place_corner(builder, o, quiet)
+  local plan = Corner.layout(o)
+  local got, missing, why = {}, {}, nil
+  with_reach(function()
+    for i, it in ipairs(plan) do
+      last_build = nil
+      builder:ServerRequestPlace(build_def(it.name), at_transform(it.x, it.y, it.z, it.yaw), GRID_MODE, nil, nil, 0)
+      got[i] = placed_at(it.name, it.x, it.y, it.z)
+      if not got[i] then
+        missing[#missing + 1] = it
+        if last_build and last_build.reason ~= "" then why = why or last_build.reason end
+        if it.required then break end
+      end
+    end
+  end)
+  for _, it in ipairs(missing) do
+    if it.required then                                        -- no corner without its coffee and seats: take it back
+      with_reach(function()
+        for i = #plan, 1, -1 do if valid(got[i]) then builder:ServerRequestRemove(got[i]) end end
+      end)
+      DCT.log("break corner at %.0f,%.0f,%.0f yaw %.0f does not fit: %s (%s); taken back", o.x, o.y, o.z, o.yaw, it.name,
+        why or "blocked")
+      if not quiet then
+        toast(string.format("The break corner doesn't fit here: %s. Nothing was built.", why or "something is in the way"), true)
+      end
+      return false, why or "something is in the way"
+    end
+  end
+  local names = {}
+  for _, it in ipairs(missing) do names[#names + 1] = it.name end
+  DCT.log("break corner at %.0f,%.0f,%.0f yaw %.0f: %d items%s", o.x, o.y, o.z, o.yaw, #plan - #missing,
+    #names > 0 and (", left out: " .. table.concat(names, ", ") .. " (" .. (why or "blocked") .. ")") or "")
+  toast(#names == 0 and "Break corner built." or
+    string.format("Break corner built without %s: no room.", table.concat(names, ", ")))
+  return true
+end
+
+-- The kit from the build menu: taken back (full refund), then the items where it stood.
+local function build_corner(pc, kit)
+  local t = kit:GetTransform()
+  local yaw = kit:K2_GetActorRotation().Yaw
+  local gx, gy = grid_corner()
+  local function cell(v, g) return g + math.floor((v - g - 12.5) / 25 + 0.5) * 25 + 12.5 end   -- a cell's centre
+  local o = { x = cell(t.Translation.X, gx), y = cell(t.Translation.Y, gy), z = t.Translation.Z,
+    yaw = math.floor(yaw / 90 + 0.5) * 90 }
+  local builder = pc:GetBuilder()
+  with_reach(function() builder:ServerRequestRemove(kit) end)
+  DCT.after(1000, function()                                  -- the kit shrinks away and blocks its place until then
+    local ok, e = pcall(place_corner, builder, o)
+    if not ok then DCT.warn("break corner: %s", tostring(e)) end
+  end)
+end
+
+-- What stands on a floor of the office (z: that floor), as boxes, and the places to keep clear: the door, the wall
+-- sockets (the game keeps the cell in front of them free) and the openings to the stairs. Margin: room to walk.
+local WALK = 50
+local function office_blocked(L, z, upper)
+  local r, out = L.room, {}
+  for _, a in ipairs(placed_actors()) do
+    local o, e = {}, {}
+    if pcall(function() a:GetActorBounds(false, o, e, false) end) and o.Z and o.Z + e.Z > z + 5 and o.Z - e.Z < z + 250 then
+      out[#out + 1] = { o.X - e.X - WALK, o.Y - e.Y - WALK, o.X + e.X + WALK, o.Y + e.Y + WALK }
+    end
+  end
+  if not upper then out[#out + 1] = { L.door.x1 - 50, r.y2 - 175, L.door.x2 + 50, r.y2 + 50 } end
+  for _, p in ipairs(L.ports) do out[#out + 1] = { p.x - 50, r.y2 - 75, p.x + 50, r.y2 + 50 } end
+  local s = L.upper.stairs
+  local op = upper and s.high or s.low
+  out[#out + 1] = { r.x1 - 50, op.y1 - 50, r.x1 + 150, op.y2 + 50 }
+  return out
+end
+
+-- The Office card's "Break area": a corner in a free corner of the office, ground floor first, then upstairs.
+local corner_cost = nil
+local function corner_price()
+  if corner_cost then return corner_cost end
+  local t = 0
+  for _, it in ipairs(Corner.ITEMS) do
+    local d = build_def(it.name)
+    local ok, c = pcall(function() return d.Cost end)
+    t = t + ((ok and tonumber(c)) or Corner.PRICE[it.name])
+  end
+  corner_cost = t
+  return t
+end
+
+-- Is there a coffee corner in the office already (either floor)?
+local function office_has_corner(L)
+  for _, a in ipairs(placed_actors()) do
+    if a:GetClass():GetFName():ToString():find("CoffeeCorner") then
+      local p = a:K2_GetActorLocation()
+      if Layout.in_office(L, p.X, p.Y) then return true end
+    end
+  end
+  return false
+end
+
+local function buy_corner()
+  local gs = current_game()
+  if not gs or S.world ~= ready_world or S.failed or not S.hall or not is_host(gs) or not has_mark(gs, MARK) then return end
+  local L = S.hall.layout
+  if office_has_corner(L) or not gs:CanAfford(corner_price()) then return end
+  if os.clock() > S.confirm3_until then S.confirm3_until = os.clock() + 6; return end
+  S.confirm3_until = 0
+  local pc = current_player(gs)
+  if not pc then return end
+  local builder, gx, gy = pc:GetBuilder(), grid_corner()
+  local r = L.room
+  local floors = { { z = FLOOR, upper = false } }
+  if S.two then floors[2] = { z = L.upper.z, upper = true } end
+  local why = nil
+  for _, f in ipairs(floors) do
+    local places = Corner.places({ x1 = r.x1, y1 = r.y1, x2 = r.x2, y2 = r.y2 }, gx, gy, office_blocked(L, f.z, f.upper))
+    for i = 1, math.min(3, #places) do                        -- the game may still refuse one: try the next
+      local o = places[i]
+      o.z = f.z
+      local ok, e = pcall(place_corner, builder, o, true)
+      if not ok then DCT.warn("break area: %s", tostring(e)); return end
+      if e == true then S.corner_at = 0; return end
+    end
+  end
+  DCT.log("break area: no free place in the office")
+  toast("There is no free corner in the office for the break area (about 3.75 x 4.5 m against a wall). " ..
+    "Make room, or place the Break corner from the build menu.", true)
+end
+
 -- Open and close --------------------------------------------------------------------------------
 
 local function close_all()
@@ -1275,6 +1406,9 @@ DCT.key("LEFT_MOUSE_BUTTON", function()
     if not S.two then buy_upper() elseif balcony_hall(S.hall) then toggle_balcony() end
   elseif Card.button_hovered(3) then
     if not HR.open() then DCT.toast("Close the other menu first", "warning") end
+  elseif Card.button_hovered(4) then
+    local ok, e = pcall(buy_corner)
+    if not ok then DCT.warn("break area: %s", tostring(e)) end
   end
 end)
 
@@ -1299,6 +1433,25 @@ local function card_state(gs, host, mine)
       local confirm = afford and os.clock() < S.confirm2_until
       state.button2 = (confirm and "Confirm " or "2nd floor ") .. money(price_upper)
       state.enabled2 = afford
+    end
+    if host and S.hall then                                   -- the break area: once per office, while none stands there
+      if os.clock() > (S.corner_at or 0) then           -- a look every 3 s is enough
+        S.corner_at = os.clock() + 3
+        local ok, has = pcall(office_has_corner, S.hall.layout)
+        S.corner_has = ok and has
+        S.corner_ok = ok
+      end
+      local ok, has = S.corner_ok, S.corner_has
+      if ok and has then
+        state.meta = state.meta .. " Break area: built."
+      elseif ok then
+        local cost = corner_price()
+        local afford = gs:CanAfford(cost)
+        state.meta = state.meta .. " Add a break area: coffee corner, water cooler, vending machine, plants and two " ..
+          "sofas, placed for you in a free corner of the office (ground floor first, then upstairs)."
+        state.button4 = ((afford and os.clock() < S.confirm3_until) and "Confirm " or "Break area ") .. money(cost)
+        state.enabled4 = afford
+      end
     end
     return state
   end
@@ -1500,8 +1653,21 @@ local function tick()
         end
       end
     end
+    local ok5, kits = pcall(DCT.placed, Corner.ID)           -- break corners just placed: the game's items
+    if ok5 and kits and #kits > 0 then
+      local pc = current_player(gs)
+      S.banks_seen = S.banks_seen or {}
+      for _, k in ipairs(kits) do
+        local key = valid(k) and k:GetAddress()
+        if pc and key and not S.banks_seen[key] then
+          S.banks_seen[key] = true
+          local ok6, e6 = pcall(build_corner, pc, k)
+          if not ok6 then DCT.warn("break corner: %s", tostring(e6)) end
+        end
+      end
+    end
   end
-  if not host or S.failed then return end                     -- guests: not supported yet
+  if not host or S.failed then return end                    -- guests: not supported yet
   all_layouts()                                               -- read the halls before any wall is changed
   local loc = hall_in_use()
   if not loc then return end
@@ -1779,6 +1945,52 @@ DCT.test("bank: items and the bank buildables readable", function()
     costs[#costs + 1] = tostring(b.Cost)
   end
   return "banks cost " .. table.concat(costs, ", ")
+end)
+
+DCT.test("corner: break items on the grid and apart in 4 turns", function()
+  local function on_line(v) local r = v % 25; return r < 0.01 or r > 24.99 end
+  for _, yaw in ipairs({ 0, 90, 180, -90 }) do
+    local o = { x = 1012.5, y = 512.5, z = 0.6, yaw = yaw }     -- the kit stands on a cell centre (grid from 0, 0)
+    local plan = Corner.layout(o)
+    assert(#plan == #Corner.ITEMS, "item count")
+    assert(plan[1].name == "CoffeeCorner" and plan[1].x == o.x and plan[1].y == o.y, "the coffee corner moved")
+    local boxes = {}
+    for i, it in ipairs(plan) do
+      local x1, y1, x2, y2 = Corner.box(it)
+      assert(on_line(x1) and on_line(y1) and on_line(x2) and on_line(y2),
+        string.format("%s off the grid at yaw %d: %.2f,%.2f..%.2f,%.2f", it.name, yaw, x1, y1, x2, y2))
+      for j, b in ipairs(boxes) do
+        assert(x1 >= b[3] - 0.01 or x2 <= b[1] + 0.01 or y1 >= b[4] - 0.01 or y2 <= b[2] + 0.01,
+          plan[j].name .. " and " .. it.name .. " overlap")
+      end
+      boxes[i] = { x1, y1, x2, y2 }
+    end
+  end
+  return string.format("%d items, $%d", #Corner.ITEMS, Corner.total())
+end)
+
+DCT.test("corner: break area finds a free corner of the room and keeps clear of what's in the way", function()
+  local room = { x1 = -400, y1 = -1830, x2 = 500, y2 = -1130 }    -- the Warehouse office, grid from -400, -1850
+  local places = Corner.places(room, -400, -1850, {})
+  assert(#places > 0, "no place in an empty room")
+  assert(places[1].score < 25, "the best place is not in a corner: " .. places[1].score)
+  local block = { -400, -1830, 100, -1130 }                     -- the west half taken
+  local free = Corner.places(room, -400, -1850, { block })
+  assert(#free > 0, "no place in the east half")
+  for _, o in ipairs(free) do
+    local x1, y1, x2, y2 = Corner.extent(Corner.layout(o))
+    assert(not Corner.overlaps({ x1, y1, x2, y2 }, block), "a place overlaps what is in the way")
+    assert(x1 >= room.x1 and x2 <= room.x2 and y1 >= room.y1 and y2 <= room.y2, "a place leaves the room")
+  end
+  assert(#Corner.places(room, -400, -1850, { { -400, -1830, 500, -1130 } }) == 0, "a place in a full room")
+  return string.format("%d places in the empty office, %d with half of it taken", #places, #free)
+end)
+
+DCT.test("corner: break items and the kit readable", function()
+  for name in pairs(Corner.HALF) do assert(build_def(name), name .. " not found") end
+  local b = DCT.buildable(Corner.ID)
+  assert(b, Corner.ID .. " is not in the build menu")
+  return "kit costs " .. tostring(b.Cost)
 end)
 
 DCT.test("game: move request and build reach readable", function()

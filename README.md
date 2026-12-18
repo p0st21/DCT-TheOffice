@@ -39,6 +39,9 @@ sofas and plants.
   to back, already cabled to an 8-way power box and an 8-way network switch at the end of the bank. Plug power and
   network into those two boxes and every desk in the bank is connected. They work anywhere you can build, office
   or not. **Desk row 1 x 2** to **1 x 6** do the same with one row of desks side by side, for along a wall.
+- **A break area:** bought on the Office card and placed for you in a free corner of the office, or placed
+  yourself anywhere with the **Break corner** build item: a whole corner of the game's own break items:
+  coffee corner, water cooler, vending machine and two plants along a wall, and two sofas facing each other in front.
 - **HR staff:** a seventh kind of staff next to the game's six. HR people sit at a workstation like anyone else but
   do no work points: while they are at work, the whole team's mood goes up, and people joining or leaving upset the
   team less. With the mod's code patches allowed, HR has its own card on the game's Staff page, with candidates and
@@ -139,6 +142,30 @@ gap. Prices: $2,500 per desk plus $900 for the boxes ($5,900 for 1 x 2 up to $15
 
 If the whole bank or row doesn't fit where you put it (a wall, the edge of the build area, something in the way),
 nothing is built, you get your money back and a message says why.
+
+### Break area
+
+A break area is a coffee corner, a water cooler, a vending machine, a plant and a tall plant against a wall, and two
+sofas 1 m out in front, facing each other: about 3.75 x 4.5 m in all. You pay the game's normal prices for the items
+($3,180 in all), and they are ordinary items: move or sell them one by one like any other. The game counts them for
+your staff's mood as usual.
+
+**From the Office card (easiest):** click **Break area** on the Office card in **Company** → **Locations**, then
+**Confirm**. The mod finds a free corner of the office for you, on the ground floor first and then upstairs. It keeps
+the door, the wall sockets and the openings to the stairs clear, and leaves 50 cm to walk around what is already
+there. If there is no room anywhere, a message says so. The card shows **Break area: built** while a coffee corner
+stands in the office.
+
+**Anywhere, from the build menu:**
+
+1. In the build menu, in the same category as the Coffee corner, pick **Break corner**.
+2. Place it like the coffee corner, with its back to a wall: where you put it becomes the coffee corner. As you face
+   it, the water cooler and a plant go on its left, the vending machine and a tall plant on its right, and the two sofas stand
+   1 m out in front, facing each other.
+3. The mod replaces the item with the game's own items.
+
+If the coffee corner or a sofa doesn't fit, nothing is built and you get your money back. If only the vending
+machine, the water cooler or a plant doesn't fit, the corner is built without it and a message says so.
 
 ### HR staff
 

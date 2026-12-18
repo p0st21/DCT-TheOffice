@@ -1,9 +1,9 @@
 {
   "id": "TheOffice",
   "name": "The Office",
-  "version": "0.2.9",
+  "version": "0.3.0",
   "author": "p0st21",
-  "description": "Buy an office room behind the south wall of your hall in the Locations tab, with power and data sockets through the wall, and furnish it with the game's desks, workstations and sofas. Add a second floor with stairs and a balcony over the hall (switchable). Adds pre-cabled desk banks (2 x 1 to 2 x 4) and desk rows (1 x 2 to 1 x 6) and HR staff who keep the team happy.",
+  "description": "Buy an office room behind the south wall of your hall in the Locations tab, with power and data sockets through the wall, and furnish it with the game's desks, workstations and sofas. Add a second floor with stairs and a balcony over the hall (switchable). Adds pre-cabled desk banks (2 x 1 to 2 x 4) and desk rows (1 x 2 to 1 x 6), a break corner in one go, and HR staff who keep the team happy.",
   "min_modkit": "0.8.4",
   "multiplayer": "host_only",
   "settings": [

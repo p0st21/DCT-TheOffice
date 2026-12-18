@@ -1,0 +1,12 @@
+{
+  "buildables": [
+    {
+      "id": "BreakCorner",
+      "base": "CoffeeCorner",
+      "name": "Break corner",
+      "description": "A whole break corner in one go: coffee corner, water cooler, vending machine, a plant and a tall plant along the wall, and two sofas facing each other in front. Place it like the coffee corner, with its back to a wall. Becomes the game's own items when placed; the vending machine, cooler and plants are left out if there is no room for them.",
+      "price": 3180,
+      "refund": 1
+    }
+  ]
+}
