@@ -1,0 +1,23 @@
+{ "patches": [
+  {
+    "name": "Staff: look up a navigation target at its own height, not at the hall floor (upper-floor desks)",
+    "find": "E8 ?? ?? ?? ?? F2 0F 10 40 10 F2 0F 58 05 ?? ?? ?? ?? F2 0F 11 45 97 48 8B 9E A0 01 00 00",
+    "offset": 18,
+    "expect": "F2 0F 11 45 97",
+    "replace": "0F 1F 44 00 00"
+  },
+  {
+    "name": "Staff: a point counts as in the hall at any height (XY check stays)",
+    "find": "F2 0F 5C 44 24 30 0F 54 05 ?? ?? ?? ?? 66 0F 2F 05 ?? ?? ?? ?? 76 04 32 C0 EB 02 B0 01",
+    "offset": 21,
+    "expect": "76",
+    "replace": "EB"
+  },
+  {
+    "name": "Staff: don't pull workers on stairs or upper floors back to the hall floor (outline check stays)",
+    "find": "40 84 FF 75 51 84 C0 75 4D 84 C9 75 49 0F 57 C0 F3 0F 11 83 AC 08 00 00",
+    "offset": 7,
+    "expect": "75 4D 84 C9 75 49",
+    "replace": "66 90 84 C9 66 90"
+  }
+] }

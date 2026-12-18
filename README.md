@@ -74,6 +74,13 @@ its README for details.
    ```
 3. Start the game. Mods load when the game starts, not when a save is loaded.
 
+### Let staff use the stairs (optional)
+
+The game's staff only know one floor. A small code patch in the mod (`patches/stairs.json`) lets them walk up
+the stairs to desks on the second floor. Code patches are off until you allow them: add a line `TheOffice` to
+`DataCenter Tycoon/DCTMods/code_patches.txt` (create the file if it isn't there) and restart the game. Without it,
+everything else works and upstairs staff use the game's way (see Good to know).
+
 ## How to use it
 
 1. Open the **Company** menu and go to **Locations**. Below **Milestones** there is an **Office** card.
@@ -142,10 +149,13 @@ In the DCT Launcher, or in `DCTMods/TheOffice/config.json`:
   can't reach them.
 - When you upgrade your hall, the move into the new office happens once. Something whose new place is blocked stays
   where it was, and a message tells you how many things moved.
-- **Staff and the second floor:** the game's staff only know one floor. A worker with a desk upstairs walks to the
-  spot right below it on the ground floor and then appears in the chair upstairs, and drops back to the ground floor
-  when getting up. The work itself is normal. (Steering them up the stairs was tried: the game pulls them back to
-  the ground floor every few seconds.)
+- **Staff and the second floor:** with the mod's code patch allowed (see Installation), staff walk up the stairs to
+  their desks upstairs and sit down there. The patch changes three checks in the game's staff code: a target is
+  looked up at its own height and not at the hall floor, a point counts as inside the hall at any height, and a worker
+  above or below the hall floor is no longer put back on it (the check that they are inside the hall's outline stays).
+  Without the patch, the game's staff only know one floor: a worker with a desk upstairs walks to the spot right below
+  it and then appears in the chair upstairs. After a game update the patch may stop matching; it is then skipped and
+  the reason is in UE4SS.log.
 - **Building on two floors:** the game's rule "leave the cell in front of the sockets free" doesn't know about
   floors, so a desk downstairs would block the same spot upstairs. The mod checks that rule again for the floor you
   build on and allows it when nothing on that floor is in the way. This works with the game in English; in other
@@ -168,7 +178,8 @@ box sitting on the switch, and a bank that doesn't fit being taken back.
 
 Second floor (Datacenter hall): buying it, the stairs and the balcony with the live view, placing and moving
 workstations upstairs (also above desks downstairs), cables from the upstairs sockets powering a desk, and a worker
-taking an upstairs desk (the game's way, see above). The second floor in the smaller halls and moving it along with an
+taking an upstairs desk (the game's way, see above). With the code patch: workers walking up the stairs to moved
+upstairs desks and sitting down, and workers downstairs still walking to their desks normally. The second floor in the smaller halls and moving it along with an
 upgrade were not tested yet.
 
 Staff moving along with their desks during an upgrade was only tested by moving one desk; the full upgrade with it
