@@ -25,6 +25,16 @@ local FIRST = { "Harper", "Morgan", "Riley", "Quinn", "Avery", "Jordan", "Taylor
 
 -- Pure helpers (tested) ------------------------------------------------------------------------------------
 
+-- The share a perk takes off for n HR people at work: `per` percent each, at most `cap` percent. 0..1.
+function HR.cut(n, per, cap)
+  return math.min(cap, math.max(0, n) * math.max(0, per)) / 100
+end
+
+-- Pizza cooldown and the mean time between poaching offers for that cut: the cooldown shorter by the cut, poaching
+-- offers rarer by it (the mean time longer by 1 / (1 - cut)).
+function HR.pizza_minutes(base, cut) return base * (1 - cut) end
+function HR.poach_minutes(base, cut) return base / (1 - math.min(cut, 0.9)) end
+
 -- The names in a names file: one per line; blank lines, "#" comments and repeats are skipped, at most 40 characters.
 function HR.parse_names(text)
   local out, seen = {}, {}
@@ -269,6 +279,25 @@ end
 
 -- Effects, every `dt` seconds on the host ---------------------------------------------------------------------
 
+HR.PERK_CAP = 50                      -- percent: the most the perks take off, however many HR people
+local BASE = nil                      -- the game's own pizza cooldown and poach time, read once before we change them
+
+-- The game reads its staff settings from the settings default object when it orders pizza or plans the next
+-- poaching offer, so the perks set those two values for the HR people at work (back to the game's with none).
+local function apply_perks(cfg, present)
+  local s = settings()
+  if not s then return end
+  BASE = BASE or { pizza = s.PizzaCooldownMinutes, poach = s.PoachMeanMinutes }
+  local pizza = HR.pizza_minutes(BASE.pizza, HR.cut(present, cfg.hr_pizza, HR.PERK_CAP))
+  local poach = HR.poach_minutes(BASE.poach, HR.cut(present, cfg.hr_poach, HR.PERK_CAP))
+  if math.abs(s.PizzaCooldownMinutes - pizza) > 0.001 or math.abs(s.PoachMeanMinutes - poach) > 0.001 then
+    s.PizzaCooldownMinutes, s.PoachMeanMinutes = pizza, poach
+    DCT.log("HR perks (%d HR at work): pizza every %.1f min (game %.1f), poaching offers every %.1f min on average " ..
+      "(game %.1f)", present, pizza, BASE.pizza, poach, BASE.poach)
+  end
+  S.pizza, S.poach = pizza, poach
+end
+
 function HR.tick(cfg, dt)
   if not DCT.has_authority() then return end
   local st = staff()
@@ -302,6 +331,7 @@ function HR.tick(cfg, dt)
     DCT.log("HR: %d joined, %d left, team mood -%.1f (%d HR at work)", joined, left, hit, present)
   end
   S.present, S.bonus = present, bonus
+  apply_perks(cfg, present)
 end
 
 function HR.summary()
@@ -311,7 +341,8 @@ function HR.summary()
     local e = st.Employees
     for i = 1, e:GetArrayNum() do if e[i].Role == HR.ROLE then count = count + 1 end end
   end
-  return { count = count, present = S.present or 0, bonus = S.bonus or 0, free = st and #free_desks(st) or 0 }
+  return { count = count, present = S.present or 0, bonus = S.bonus or 0, free = st and #free_desks(st) or 0,
+    pizza = S.pizza, poach = S.poach }
 end
 
 -- True when patches/hr.json is active: the game's own Staff page has an HR card and makes HR candidates itself.
@@ -341,6 +372,11 @@ function HR.open()
         m:text(string.format("Each HR person at work adds +%d mood for everyone (up to +%d). Someone leaving costs " ..
           "the team %d mood, a new colleague %d; each HR person at work halves that.", cfg.hr_mood, 3 * cfg.hr_mood,
           math.floor(cfg.hr_unrest + 0.5), math.floor(cfg.hr_unrest * 0.3 + 0.5)))
+        if sum.pizza and sum.poach then
+          m:text(string.format("Perks: pizza can be ordered every %.1f min, and poaching offers come about every %.0f " ..
+            "min (each HR person at work: %d%% and %d%%, up to %d%%).", sum.pizza, sum.poach, cfg.hr_pizza, cfg.hr_poach,
+            HR.PERK_CAP))
+        end
         m:section("Candidates")
         if HR.level() < unlock then
           m:text("HR comes with level " .. unlock .. ".")

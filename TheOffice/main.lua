@@ -20,7 +20,7 @@ local Floors = require("floors")
 local HR = require("hr")
 
 local cfg = DCT.config({ price = 2500000, price_upper = 1500000, lights = true, ports = true, doorway = "live",
-  balcony = true, hr_mood = 5, hr_unrest = 10 })
+  balcony = true, hr_mood = 5, hr_unrest = 10, hr_pizza = 25, hr_poach = 25 })
 cfg.balcony = cfg.balcony ~= false                  -- with the second floor: the balcony and its door, or a closed wall
 local price = math.floor(math.max(0, tonumber(cfg.price) or 2500000))
 local price_upper = math.floor(math.max(0, tonumber(cfg.price_upper) or 1500000))
@@ -1544,6 +1544,8 @@ end)
 HR.cfg = cfg
 cfg.hr_mood = math.max(0, math.min(20, tonumber(cfg.hr_mood) or 5))
 cfg.hr_unrest = math.max(0, math.min(50, tonumber(cfg.hr_unrest) or 10))
+cfg.hr_pizza = math.max(0, math.min(50, tonumber(cfg.hr_pizza) or 25))
+cfg.hr_poach = math.max(0, math.min(50, tonumber(cfg.hr_poach) or 25))
 local function add_hr_role()
   local role, why = HR.add_role()
   if role then DCT.log("staff role %d is HR", role) else DCT.warn("no HR role: %s", tostring(why)) end
@@ -1588,6 +1590,16 @@ DCT.test("hr: the game's staff list has HR as role 6 and the team is readable", 
   assert(st and st:IsValid(), "staff component")
   local e = st.Employees
   for i = 1, e:GetArrayNum() do local _ = e[i].MoodBoost + e[i].Role + e[i].State end
+end)
+
+DCT.test("hr: perks (pizza sooner, fewer poaching offers) and the settings they change", function()
+  assert(HR.cut(0, 25, 50) == 0 and HR.cut(1, 25, 50) == 0.25 and HR.cut(3, 25, 50) == 0.5, "cut")
+  assert(HR.cut(2, 0, 50) == 0, "off when the setting is 0")
+  assert(HR.pizza_minutes(8, 0) == 8 and HR.pizza_minutes(8, 0.5) == 4, "pizza")
+  assert(HR.poach_minutes(25, 0) == 25 and HR.poach_minutes(25, 0.5) == 50, "poach")
+  local s = StaticFindObject("/Script/AITycoon.Default__DCTStaffSettings")
+  assert(s and s:IsValid() and s.PizzaCooldownMinutes > 0 and s.PoachMeanMinutes > 0, "staff settings")
+  return string.format("now: pizza every %.1f min, poaching every %.1f min", s.PizzaCooldownMinutes, s.PoachMeanMinutes)
 end)
 
 DCT.test("hr: names list from names.txt", function()

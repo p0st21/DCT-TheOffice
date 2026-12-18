@@ -158,6 +158,9 @@ What HR does:
   3 when someone joins. Each HR person at work halves that: with two HR people, someone leaving costs 2.5. The drop
   fades again over a few minutes like the game's other mood boosts.
 - Lower mood means less work done, so hiring and firing cost your company some output for a while; HR softens it.
+- **Perks:** while HR people are at work, the wait before you can order pizza again (Staff page) is 25% shorter per
+  HR person, and other companies try to poach your staff 25% less often per HR person, both at most 50%. The new wait
+  counts from the next pizza you order. With no HR at work, the game's own times are back.
 - HR people do no work points and are paid like other staff (salary factor 1.1).
 
 **Names:** HR candidates get their names from `DCTMods/TheOffice/names.txt`, one name per line (lines starting with
@@ -178,6 +181,8 @@ In the DCT Launcher, or in `DCTMods/TheOffice/config.json`:
 | Power and data sockets through the wall | on | Placed once per hall |
 | HR: mood bonus per HR person | 5 | 0 to 20; the team gets at most three times this |
 | HR: mood lost when someone leaves | 10 | 0 to 50; a third of it when someone joins; halved by each HR person at work |
+| HR: pizza sooner, per HR person | 25% | 0 to 50%; the pizza wait is at most 50% shorter |
+| HR: fewer poaching offers, per HR person | 25% | 0 to 50%; at most 50% fewer offers |
 
 ## Good to know
 
@@ -242,7 +247,8 @@ HR (Datacenter hall, with the code patches): the HR card on the Staff page with 
 HR candidates, hiring one there and them sitting down at a new desk, firing (the mood drop on joining and leaving
 with two HR people at work), the mood bonus on the team, and candidate names from `names.txt`. Hiring from the
 **HR** button on the Office card worked before the Staff page patches existed (an HR person hired that way sat down
-at an upstairs desk).
+at an upstairs desk). Perks: the pizza wait set by the game when ordering follows the HR people at work (6 min with
+one, game's 8 min without); fewer poaching offers was not watched long enough to test yet.
 
 Staff moving along with their desks during an upgrade was only tested by moving one desk; the full upgrade with it
 was not tested yet. A whole desk bank fed through its two boxes was not tested yet (a cable written the same way
