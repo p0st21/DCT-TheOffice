@@ -1,7 +1,7 @@
 {
   "id": "TheOffice",
   "name": "The Office",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "author": "p0st21",
   "description": "Buy an office room behind the south wall of your hall in the Locations tab, with power and data sockets through the wall, and furnish it with the game's desks, workstations and sofas. Add a second floor with stairs and a balcony over the hall. Adds pre-cabled desk banks (2 x 1 to 2 x 4) and HR staff who keep the team happy.",
   "min_modkit": "0.8.4",

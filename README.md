@@ -37,6 +37,10 @@ sofas and plants.
   to back, already cabled to an 8-way power box and an 8-way network switch at the end of the bank. Plug power and
   network into those two boxes and every desk in the bank is connected. They work anywhere you can build, office
   or not.
+- **HR staff:** a seventh kind of staff next to the game's six. HR people sit at a workstation like anyone else but
+  do no work points: while they are at work, the whole team's mood goes up, and people joining or leaving upset the
+  team less. With the mod's code patches allowed, HR has its own card on the game's Staff page, with candidates and
+  a Hire button like the other roles. Name your HR candidates yourself in `names.txt`.
 
 ## Requirements
 
@@ -74,12 +78,18 @@ its README for details.
    ```
 3. Start the game. Mods load when the game starts, not when a save is loaded.
 
-### Let staff use the stairs (optional)
+### Allow the code patches (optional, recommended)
 
-The game's staff only know one floor. A small code patch in the mod (`patches/stairs.json`) lets them walk up
-the stairs to desks on the second floor. Code patches are off until you allow them: add a line `TheOffice` to
+The mod has two small sets of code patches for rules that are built into the game:
+
+- `patches/stairs.json` lets staff walk up the stairs to desks on the second floor.
+- `patches/hr.json` puts HR on the game's Staff page: an HR card with candidates, the game making HR candidates
+  (also through the headhunter), and the "N hired" count.
+
+Code patches are off until you allow them: add a line `TheOffice` to
 `DataCenter Tycoon/DCTMods/code_patches.txt` (create the file if it isn't there) and restart the game. Without it,
-everything else works and upstairs staff use the game's way (see Good to know).
+everything else works: upstairs staff use the game's way (see Good to know), and HR is hired from an **HR** button on
+the Office card instead of the Staff page.
 
 ## How to use it
 
@@ -120,6 +130,31 @@ wooden door that you walk through.
 If the whole bank doesn't fit where you put it (a wall, the edge of the build area, something in the way), nothing
 is built, you get your money back and a message says why.
 
+### HR staff
+
+HR comes with level 2. You need a free workstation for each HR person, as for any hire.
+
+1. With the code patches allowed: open **Company** → **Staff** and scroll to the **HR people** card. It shows how many
+   you have and two candidates; click **Hire** like on the other cards. The game charges the signing bonus and the
+   new person walks to a free desk.
+2. Without the code patches: click **HR** on the Office card (Locations page). A window lists the team, two
+   candidates and the free desks; click a candidate to hire them, or **New candidates** for others.
+
+What HR does:
+
+- **Team mood:** every HR person at work adds +5 to everyone's mood (at most +15, with three or more). HR people show
+  "Looking after the team (mood +N)" as their activity. The bonus builds up over a few minutes and stays while HR is
+  there.
+- **Joining and leaving:** when someone leaves the team (fired or otherwise), everyone's mood drops by 10, and by
+  3 when someone joins. Each HR person at work halves that: with two HR people, someone leaving costs 2.5. The drop
+  fades again over a few minutes like the game's other mood boosts.
+- Lower mood means less work done, so hiring and firing cost your company some output for a while; HR softens it.
+- HR people do no work points and are paid like other staff (salary factor 1.1).
+
+**Names:** HR candidates get their names from `DCTMods/TheOffice/names.txt`, one name per line (lines starting with
+`#` are skipped). The mod picks names no one in your team or among the candidates has. A changed list is used after
+you load a save. Updating the mod (also with the launcher) replaces this file, so keep a copy of your list.
+
 ## Settings
 
 In the DCT Launcher, or in `DCTMods/TheOffice/config.json`:
@@ -131,6 +166,8 @@ In the DCT Launcher, or in `DCTMods/TheOffice/config.json`:
 | Doorway | Live view | **Live view** or **Door**. The Office card switches it too |
 | Ceiling lights in the office | on | |
 | Power and data sockets through the wall | on | Placed once per hall |
+| HR: mood bonus per HR person | 5 | 0 to 20; the team gets at most three times this |
+| HR: mood lost when someone leaves | 10 | 0 to 50; a third of it when someone joins; halved by each HR person at work |
 
 ## Good to know
 
@@ -162,6 +199,12 @@ In the DCT Launcher, or in `DCTMods/TheOffice/config.json`:
   languages the game's own rule stays as it is.
 - Moving a desk that has cables plugged in asks you to press twice because the cables "will be disconnected". That
   is the game's own warning; the cables stay plugged in.
+- **HR and the game's code:** the game has six staff roles built in. The mod adds HR as a seventh to the game's
+  role list each time the game starts; the HR patches widen five places in the game's code from six roles to seven
+  (making candidates, the headhunter, the Staff page's cards and candidate lists, and the staff summary). HR people
+  are saved by the game like other staff. Without the mod, the game doesn't know their role; what it then does with
+  them was not tested, so fire your HR people before removing the mod. After a game update the HR patches may stop
+  matching; they are then skipped, the reason is in UE4SS.log, and the **HR** button on the Office card is back.
 - A desk bank is only a shortcut: once built, it is normal workstations, boxes and cables, saved by the game and
   still there without the mod. You can move, remove or recable any part of it as usual.
 - The game sets a power box stacked on a switch slightly into the switch. The mod lifts 8-way power boxes standing
@@ -181,6 +224,12 @@ workstations upstairs (also above desks downstairs), cables from the upstairs so
 taking an upstairs desk (the game's way, see above). With the code patch: workers walking up the stairs to moved
 upstairs desks and sitting down, and workers downstairs still walking to their desks normally. The second floor in the smaller halls and moving it along with an
 upgrade were not tested yet.
+
+HR (Datacenter hall, with the code patches): the HR card on the Staff page with the hired count and the game's own
+HR candidates, hiring one there and them sitting down at a new desk, firing (the mood drop on joining and leaving
+with two HR people at work), the mood bonus on the team, and candidate names from `names.txt`. Hiring from the
+**HR** button on the Office card worked before the Staff page patches existed (an HR person hired that way sat down
+at an upstairs desk).
 
 Staff moving along with their desks during an upgrade was only tested by moving one desk; the full upgrade with it
 was not tested yet. A whole desk bank fed through its two boxes was not tested yet (a cable written the same way
