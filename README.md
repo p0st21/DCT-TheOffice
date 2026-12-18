@@ -42,6 +42,8 @@ sofas and plants.
 - **A break area:** bought on the Office card and placed for you in a free corner of the office, or placed
   yourself anywhere with the **Break corner** build item: a whole corner of the game's own break items:
   coffee corner, water cooler, vending machine and two plants along a wall, and two sofas facing each other in front.
+- **A second Ops screen:** buy it on the Office card and the mod hangs the game's live Ops screen on a free office
+  wall. Look at it and press E for the Agent Console, as at the hall's screen.
 - **HR staff:** a seventh kind of staff next to the game's six. HR people sit at a workstation like anyone else but
   do no work points: while they are at work, the whole team's mood goes up, and people joining or leaving upset the
   team less. With the mod's code patches allowed, HR has its own card on the game's Staff page, with candidates and
@@ -167,6 +169,19 @@ stands in the office.
 If the coffee corner or a sofa doesn't fit, nothing is built and you get your money back. If only the vending
 machine, the water cooler or a plant doesn't fit, the corner is built without it and a message says so.
 
+### Ops screen in the office
+
+Click **Ops screen $250,000** on the Office card, then **Confirm**. The mod finds a free office wall, on the ground floor
+first and then upstairs, and hangs the game's Ops screen there: the same frame and live display as the one in the
+hall, without the console and keyboards under it. Look at it and press **E** to open the Agent Console, as at the
+hall's screen. If no wall has room, a message says so and nothing is charged.
+
+It needs about 4.5 m of wall with nothing tall in front of it (its bottom edge is 62 cm up); if no wall is that long,
+it is hung at three quarters of the size. The door, the wall sockets and the stairs stay clear. Once bought, the button
+reads **Ops screen: on / off** and switches it for free; switching it on again finds a place again. The screen's place
+is kept with your save (in `DCTMods/_saves/TheOffice`), and it moves along with the office when you upgrade your
+hall. It is not an item of the game's, so the build tools can't move or sell it.
+
 ### HR staff
 
 HR comes with level 2. You need a free workstation for each HR person, as for any hire.
@@ -203,6 +218,7 @@ In the DCT Launcher, or in `DCTMods/TheOffice/config.json`:
 |---|---|---|
 | Price of the office | $2,500,000 | |
 | Price of the second floor | $1,500,000 | Bought on the Office card once the office is yours |
+| Price of the office Ops screen | $250,000 | Bought once on the Office card; then switched on and off for free |
 | Doorway | Live view | **Live view** or **Door**. The Office card switches it too |
 | Balcony over the hall (second floor) | on | The balcony and the upstairs door to it, Datacenter hall only. The Office card switches it too |
 | Ceiling lights in the office | on | |
@@ -281,6 +297,10 @@ one, game's 8 min without); fewer poaching offers was not watched long enough to
 Break area (Warehouse hall, with the second floor): the Office card's **Break area** button placing all seven items
 in the upstairs east corner (the first place it tried was refused by the game and it went on to the next), and a
 **Break corner** that stuck out of the build area being taken back. Its effect on the staff's mood was not measured.
+
+Ops screen in the office (Warehouse, then Logistics hall, upstairs): buying it on the Office card, the live display,
+the game's "E Agent Ops" prompt and outline when looking at it, E opening the Agent Console, the screen coming back
+after restarting the game and loading the save, and moving along with the office when the hall was upgraded.
 
 Staff moving along with their desks during an upgrade was only tested by moving one desk; the full upgrade with it
 was not tested yet. A whole desk bank fed through its two boxes was not tested yet (a cable written the same way

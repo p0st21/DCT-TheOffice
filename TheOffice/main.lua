@@ -19,12 +19,16 @@ local Bank = require("bank")
 local Floors = require("floors")
 local HR = require("hr")
 local Corner = require("corner")
+local Ops = require("ops")
+DCT.save_data()                               -- this save's own data (the Ops screen's place): start the watch
 
 local cfg = DCT.config({ price = 2500000, price_upper = 1500000, lights = true, ports = true, doorway = "live",
-  balcony = true, hr_mood = 5, hr_unrest = 10, hr_pizza = 25, hr_poach = 25 })
+  balcony = true, hr_mood = 5, hr_unrest = 10, hr_pizza = 25, hr_poach = 25, price_ops = 250000 })
 cfg.balcony = cfg.balcony ~= false                  -- with the second floor: the balcony and its door, or a closed wall
 local price = math.floor(math.max(0, tonumber(cfg.price) or 2500000))
 local price_upper = math.floor(math.max(0, tonumber(cfg.price_upper) or 1500000))
+local price_ops = math.floor(math.max(0, tonumber(cfg.price_ops) or 250000))
+local OPS_MARK = "OpsScreen"                  -- DCT.mark: the office's Ops screen is bought
 local live_view = cfg.doorway ~= "door"
 
 -- In the save's list of XP marks: the office is bought. The marks per hall use DCT.mark, which names them
@@ -141,7 +145,7 @@ end
 -- Everything below belongs to one loaded world.
 local S = {}
 local function reset(world)
-  S = { world = world, halls = {}, actors = {}, confirm_until = 0, confirm2_until = 0, confirm3_until = 0 }
+  S = { world = world, halls = {}, actors = {}, confirm_until = 0, confirm2_until = 0, confirm3_until = 0, confirm4_until = 0 }
 end
 
 local function hall_info(loc)
@@ -1278,10 +1282,162 @@ local function buy_corner()
     "Make room, or place the Break corner from the build menu.", true)
 end
 
+-- Ops screen (ops.lua): the screen's frame and the game's live display; E while looking at it opens the Agent Console. Not saved by the
+-- game: built again after every load from this save's data (DCT.save_data().ops), which keeps its place relative to
+-- the office's north-west corner (so it moves along with the office when the hall is upgraded).
+local OPS_FRAME = "/Game/DCT/Art/Meshes/SM_DCT_OpsScreenFrame.SM_DCT_OpsScreenFrame"
+local OPS_WIDGET = "/Game/DCT/UI/WBP_DCT_OpsScreen.WBP_DCT_OpsScreen_C"
+
+local function ops_clear()
+  destroy(S.ops_actors); S.ops_actors, S.ops_key, S.ops_at, S.ops_frame = nil, nil, nil, nil
+end
+
+local function ops_build(o)
+  local list = {}
+  S.ops_actors = list
+  local w = S.world_obj
+  local function mesh_actor(p, path)
+    local a = w:SpawnActor(class("/Script/Engine.StaticMeshActor"), { X = p.x, Y = p.y, Z = p.z }, { Pitch = 0, Yaw = p.yaw, Roll = 0 })
+    if not valid(a) then error("could not create the Ops screen", 0) end
+    list[#list + 1] = a
+    local c = a.StaticMeshComponent
+    c:SetMobility(2)
+    c:SetStaticMesh(DCT.object(path))
+    if p.scale ~= 1 then a:SetActorScale3D({ X = p.scale, Y = p.scale, Z = p.scale }) end
+    return a
+  end
+  local frame
+  for _, p in ipairs(Ops.parts(o)) do
+    if p.part == "frame" then
+      frame = mesh_actor(p, OPS_FRAME)
+      -- The game's interaction system: its trace (channel 16) hits the frame, and an interactable component gives the
+      -- same "E Agent Ops" prompt and outline as the hall's screen (tested). E itself is handled below.
+      local ok, e = pcall(function()
+        frame.StaticMeshComponent:SetCollisionResponseToChannel(16, 2)
+        local ic = frame:AddComponentByClass(class("/Script/InteractionSystem.InteractableComponent"), false,
+          { Rotation = { X = 0, Y = 0, Z = 0, W = 1 }, Translation = { X = 0, Y = 0, Z = 0 }, Scale3D = { X = 1, Y = 1, Z = 1 } }, false)
+        local opts = ic.InteractionOptions
+        opts.ActionText, opts.ObjectName, opts.bShowOutline = FText("Agent Ops"), FText("Ops screen"), true
+        ic:SetInteractionEnabled(true)
+      end)
+      if not ok then DCT.warn("Ops screen prompt: %s", tostring(e)) end
+      S.ops_frame = frame
+    elseif p.part == "display" then
+      -- The game's own widget, live: it reads the game's state itself (tested).
+      local wc = frame:AddComponentByClass(class("/Script/UMG.WidgetComponent"), false,
+        { Rotation = { X = 0, Y = 0, Z = 0, W = 1 }, Translation = { X = 0.6, Y = 0, Z = 0 }, Scale3D = { X = 1, Y = 0.4, Z = 0.4 } }, false)
+      wc:SetDrawSize({ X = 960, Y = 540 })
+      wc:SetWidgetSpace(0)
+      local widget = DCT.object("/Script/UMG.Default__WidgetBlueprintLibrary"):Create(w, class(OPS_WIDGET), current_player(DCT.game_state()))
+      if valid(widget) then wc:SetWidget(widget) else DCT.warn("Ops screen: no display") end
+    end
+  end
+  S.ops_at = o
+  DCT.log("Ops screen in the office at %.0f,%.0f,%.0f yaw %.0f, size %.0f%%, %d parts", o.x, o.y, o.z, o.yaw,
+    (o.scale or 1) * 100, #list)
+end
+
+-- Builds, moves or takes away the screen to match this save's data. H: the hall in use, two: the second floor.
+local function ops_update(H, two)
+  local data = DCT.save_data()
+  local want = data and data.ops
+  if not want or (want.upper and not two) or not DCT.has_mark(OPS_MARK) then
+    if S.ops_actors then ops_clear() end
+    return
+  end
+  local r = H.layout.room
+  local o = { x = r.x1 + want.rx, y = r.y2 + want.ry, z = want.upper and H.layout.upper.z or FLOOR, yaw = want.yaw,
+    scale = want.scale or 1 }
+  local key = string.format("%s %.1f %.1f %.1f %d %.2f", H.name, o.x, o.y, o.z, o.yaw, o.scale)
+  if S.ops_key == key and S.ops_actors then return end
+  ops_clear()
+  S.ops_key = key
+  ops_build(o)
+end
+
+-- The Office card's "Ops screen" button: bought once (then on), then on (on the best free wall of the office, ground
+-- floor first) or off for free.
+local function toggle_ops()
+  local gs = current_game()
+  if not gs or S.world ~= ready_world or S.failed or not S.hall or not is_host(gs) or not has_mark(gs, MARK) then return end
+  local data = DCT.save_data()
+  if not data then toast("The Ops screen needs a game in play.", true); return end
+  if data.ops then
+    data.ops = nil
+    ops_clear()
+    DCT.log("Ops screen in the office: off")
+    return
+  end
+  local bought = DCT.has_mark(OPS_MARK)
+  if not bought then
+    if not gs:CanAfford(price_ops) then return end
+    if os.clock() > S.confirm4_until then S.confirm4_until = os.clock() + 6; return end
+    S.confirm4_until = 0
+  end
+  local L = S.hall.layout
+  local r = L.room
+  local floors = { { z = FLOOR, upper = false } }
+  if S.two then floors[2] = { z = L.upper.z, upper = true } end
+  for _, f in ipairs(floors) do
+    local places = Ops.places({ x1 = r.x1, y1 = r.y1, x2 = r.x2, y2 = r.y2 }, office_blocked(L, f.z, f.upper))
+    local o = places[1]
+    if o then
+      if not bought then                                     -- a place first, then the money: nothing charged without one
+        if price_ops > 0 and not DCT.spend_money(price_ops, "location") then return end
+        if not DCT.mark(OPS_MARK) then DCT.warn("the Ops screen could not be stored in the save") end
+        DCT.log("Ops screen bought for %d", price_ops)
+      end
+      data.ops = { rx = o.x - r.x1, ry = o.y - r.y2, yaw = o.yaw, scale = o.scale, upper = f.upper }
+      ops_update(S.hall, S.two)
+      toast(string.format("Ops screen on the %s wall%s%s. Look at it and press E for the Agent Console.",
+        ({ [90] = "south", [-90] = "north", [0] = "west", [180] = "east" })[o.yaw] or "",
+        f.upper and " upstairs" or "", o.scale < 1 and " (smaller, to fit)" or ""))
+      return
+    end
+  end
+  toast("No free wall in the office for an Ops screen (about 4.5 m of wall with nothing tall in front of it). Make room first.", true)
+end
+
+-- E while looking at the office's screen: the Agent Console, like the hall's screen opens it.
+DCT.key("E", function()
+  local o = S.ops_at
+  if not o or not S.ops_actors then return end
+  local ok, e = pcall(function()
+    local pc = DCT.player()
+    if not valid(pc) then return end
+    local hud = pc:GetHUD()
+    if not valid(hud) or not valid(pc.PlayerCameraManager) then return end
+    -- The game's interaction system has the screen in focus (its prompt and outline show): the same reach as the
+    -- hall's screen. Without it, our own look check.
+    local frame = S.ops_frame
+    local okf, focused = pcall(function() return pc.Pawn.Interaction:GetFocusedActor() end)
+    if okf and valid(frame) then
+      if not (valid(focused) and focused:GetAddress() == frame:GetAddress()) then return end
+    else
+      local cam = pc.PlayerCameraManager
+      local c, r = cam:GetCameraLocation(), cam:GetCameraRotation()
+      local p, y = math.rad(r.Pitch), math.rad(r.Yaw)
+      local dir = { x = math.cos(p) * math.cos(y), y = math.cos(p) * math.sin(y), z = math.sin(p) }
+      if not Ops.looking_at(o, { x = c.X, y = c.Y, z = c.Z }, dir) then return end
+    end
+    -- Open already? A closed console stays in the viewport, hidden (collapsed): ask the HUD, not the viewport.
+    local open = false
+    if not pcall(function() open = hud:IsAgentConsoleOpen() == true end) then
+      local w = hud.AgentConsoleWidget
+      open = valid(w) and w:IsInViewport() and w:GetVisibility() ~= 1 and w:GetVisibility() ~= 2
+    end
+    if open then return end
+    hud:OpenAgentConsole()
+    DCT.log("Agent Console opened from the office's Ops screen")
+  end)
+  if not ok then DCT.warn("Ops screen: %s", tostring(e)) end
+end)
+
 -- Open and close --------------------------------------------------------------------------------
 
 local function close_all()
   destroy(S.actors, ROOM); S.actors, S.views = {}, nil
+  pcall(ops_clear)
   for _, H in pairs(S.halls) do
     close_wall(H)
     pcall(stretch_zone, H.layout, false)
@@ -1409,6 +1565,11 @@ DCT.key("LEFT_MOUSE_BUTTON", function()
   elseif Card.button_hovered(4) then
     local ok, e = pcall(buy_corner)
     if not ok then DCT.warn("break area: %s", tostring(e)) end
+  elseif Card.button_hovered(5) then
+    if os.clock() < (S.ops_click or 0) then return end       -- a double click is one click
+    S.ops_click = os.clock() + 0.5
+    local ok, e = pcall(toggle_ops)
+    if not ok then DCT.warn("Ops screen: %s", tostring(e)) end
   end
 end)
 
@@ -1433,6 +1594,18 @@ local function card_state(gs, host, mine)
       local confirm = afford and os.clock() < S.confirm2_until
       state.button2 = (confirm and "Confirm " or "2nd floor ") .. money(price_upper)
       state.enabled2 = afford
+    end
+    if host then                                              -- a second Ops screen in the office, on or off
+      local data = DCT.save_data()
+      if DCT.has_mark(OPS_MARK) then
+        state.button5 = (data and data.ops) and "Ops screen: on" or "Ops screen: off"
+        state.enabled5 = data ~= nil
+      else
+        local afford = gs:CanAfford(price_ops)
+        state.button5 = ((afford and os.clock() < S.confirm4_until) and "Confirm " or "Ops screen ") .. money(price_ops)
+        state.enabled5 = data ~= nil and afford
+        state.meta = state.meta .. " Add a second Ops screen: the hall's live screen on an office wall, E opens the Agent Console."
+      end
     end
     if host and S.hall then                                   -- the break area: once per office, while none stands there
       if os.clock() > (S.corner_at or 0) then           -- a look every 3 s is enough
@@ -1676,6 +1849,9 @@ local function tick()
   if mine then
     local ok2, e2 = pcall(open_all, H, S.two)
     if not ok2 then S.failed = true; pcall(close_all); error(e2, 0) end   -- once, not twice a second
+    local ok4, e4 = pcall(ops_update, H, S.two)
+    if not ok4 and S.ops_error ~= e4 then S.ops_error = e4; DCT.warn("Ops screen: %s", tostring(e4)) end
+    if not ok4 then S.ops_key = S.ops_key or "failed" end
     local pc = current_player(gs)
     S.pc = pc
     if not DCT.has_mark("In_" .. H.name) then DCT.mark("In_" .. H.name) end
@@ -1984,6 +2160,36 @@ DCT.test("corner: break area finds a free corner of the room and keeps clear of 
   end
   assert(#Corner.places(room, -400, -1850, { { -400, -1830, 500, -1130 } }) == 0, "a place in a full room")
   return string.format("%d places in the empty office, %d with half of it taken", #places, #free)
+end)
+
+DCT.test("ops: screen as on the hall's, a free wall found, looking at it seen", function()
+  -- The hall's screen: actor at 991, -200, 180 (yaw 180), against the wall at x 1000.
+  local o = { x = 991, y = -200, z = 0, yaw = 180, scale = 1 }
+  local parts = Ops.parts(o)
+  assert(#parts == 2 and parts[1].part == "frame" and parts[1].x == 991 and parts[1].z == 180, "frame")
+  assert(math.abs(parts[2].x - 990.4) < 0.01 and parts[2].z == 180, "display")
+  local x1, _, x2 = Ops.box(o)
+  assert(math.abs(x2 - 1000) < 0.01 and math.abs(x1 - 961) < 0.01, "kept clear in front: " .. x1 .. ".." .. x2)
+  assert(Ops.looking_at(o, { x = 700, y = -200, z = 170 }, { x = -1, y = 0, z = 0 }) == false, "looking away counts")
+  assert(Ops.looking_at(o, { x = 700, y = -200, z = 170 }, { x = 1, y = 0, z = 0 }) == true, "looking at it not seen")
+  assert(Ops.looking_at(o, { x = 700, y = 100, z = 170 }, { x = 1, y = 0, z = 0 }) == false, "beside it counts")
+  assert(Ops.looking_at(o, { x = -200, y = -200, z = 170 }, { x = 1, y = 0, z = 0 }) == false, "too far counts")
+  local room = { x1 = -400, y1 = -1830, x2 = 500, y2 = -1130 }    -- the Warehouse office
+  local places = Ops.places(room, {})
+  assert(#places > 0 and places[1].scale == 1, "no full-size place in an empty office")
+  local block = { -400, -1830, 500, -1300 }                     -- only the north strip free
+  for _, q in ipairs(Ops.places(room, { block })) do
+    local a1, b1, a2, b2 = Ops.box(q)
+    assert(b1 >= -1300 - 0.01 and a1 >= room.x1 and a2 <= room.x2 and b2 <= room.y2 + 0.01, "a place in the way or outside")
+  end
+  assert(#Ops.places(room, { { -400, -1830, 500, -1130 } }) == 0, "a place in a full room")
+  return string.format("%d places in the empty office", #places)
+end)
+
+DCT.test("ops: screen mesh, display widget and the Agent Console readable", function()
+  for _, p in ipairs({ OPS_FRAME, OPS_WIDGET }) do assert(DCT.object(p), p .. " not found") end
+  assert(DCT.object("/Script/UMG.Default__WidgetBlueprintLibrary"), "no widget library")
+  assert(DCT.object("/Script/AITycoon.DCTHUD:OpenAgentConsole"), "no OpenAgentConsole on the HUD")
 end)
 
 DCT.test("corner: break items and the kit readable", function()

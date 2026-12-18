@@ -108,11 +108,11 @@ local function build(p)
     pcall(function() bs:SetPadding({ Left = left, Top = 0, Right = 0, Bottom = 0 }); bs:SetVerticalAlignment(2) end)
     return { button = button, label = label }
   end
-  local buttons = { make_button(0), make_button(8), make_button(8), make_button(8) }
+  local buttons = { make_button(0), make_button(8), make_button(8), make_button(8), make_button(8) }
 
   local slot = column:AddChildToVerticalBox(root)
   pcall(function() slot:SetPadding(milestones.Slot.Padding) end)
-  W = { page = p, root = root, title = title, meta = meta, buttons = buttons, shown = { {}, {}, {}, {} } }
+  W = { page = p, root = root, title = title, meta = meta, buttons = buttons, shown = { {}, {}, {}, {}, {} } }
   DCT.log("card added to the Locations page%s", title_like and "" or " (plain look)")
 end
 
@@ -128,7 +128,7 @@ local function show_button(b, s, text, enabled)
   end
 end
 
--- state: { meta = text, button = text, enabled = bool, button2..button4 = text or nil (hidden), enabled2..enabled4 = bool }
+-- state: { meta = text, button = text, enabled = bool, button2..button5 = text or nil (hidden), enabled2..enabled5 = bool }
 function Card.update(state)
   local p = page()
   if not p then return end
@@ -141,9 +141,10 @@ function Card.update(state)
   show_button(W.buttons[2], W.shown[2], state.button2, state.enabled2)
   show_button(W.buttons[3], W.shown[3], state.button3, state.enabled3)
   show_button(W.buttons[4], W.shown[4], state.button4, state.enabled4)
+  show_button(W.buttons[5], W.shown[5], state.button5, state.enabled5)
 end
 
--- True if button i (1 to 4) is under the mouse, shown and enabled.
+-- True if button i (1 to 5) is under the mouse, shown and enabled.
 function Card.button_hovered(i)
   local b, s = W and W.buttons[i or 1], W and W.shown[i or 1]
   if not b or not valid(b.button) or not s.vis or not s.enabled then return false end
