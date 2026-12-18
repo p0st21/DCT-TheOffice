@@ -278,6 +278,10 @@ with two HR people at work), the mood bonus on the team, and candidate names fro
 at an upstairs desk). Perks: the pizza wait set by the game when ordering follows the HR people at work (6 min with
 one, game's 8 min without); fewer poaching offers was not watched long enough to test yet.
 
+Break area (Warehouse hall, with the second floor): the Office card's **Break area** button placing all seven items
+in the upstairs east corner (the first place it tried was refused by the game and it went on to the next), and a
+**Break corner** that stuck out of the build area being taken back. Its effect on the staff's mood was not measured.
+
 Staff moving along with their desks during an upgrade was only tested by moving one desk; the full upgrade with it
 was not tested yet. A whole desk bank fed through its two boxes was not tested yet (a cable written the same way
 carried power to a desk). Co-op is not tested.
