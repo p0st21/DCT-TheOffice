@@ -3,7 +3,7 @@
   "name": "The Office",
   "version": "0.2.5",
   "author": "p0st21",
-  "description": "Buy an office room behind the south wall of your hall in the Locations tab, with power and data sockets through the wall, and furnish it with the game's desks, workstations and sofas. Add a second floor with stairs and a balcony over the hall. Adds pre-cabled desk banks (2 x 1 to 2 x 4).",
+  "description": "Buy an office room behind the south wall of your hall in the Locations tab, with power and data sockets through the wall, and furnish it with the game's desks, workstations and sofas. Add a second floor with stairs and a balcony over the hall. Adds pre-cabled desk banks (2 x 1 to 2 x 4) and HR staff who keep the team happy.",
   "min_modkit": "0.8.4",
   "multiplayer": "host_only",
   "settings": [
@@ -20,6 +20,12 @@
       "label": { "en": "Ceiling lights in the office" } },
     { "key": "ports", "type": "bool", "default": true,
       "label": { "en": "Power and data sockets through the wall" },
-      "help": { "en": "The game's own 3-way Power distributor and Network switch, placed once per hall next to the door, each with a socket on the office side. They cost their normal price." } }
+      "help": { "en": "The game's own 3-way Power distributor and Network switch, placed once per hall next to the door, each with a socket on the office side. They cost their normal price." } },
+    { "key": "hr_mood", "type": "number", "default": 5, "min": 0, "max": 20, "step": 1,
+      "label": { "en": "HR: mood bonus per HR person" },
+      "help": { "en": "Each HR person at the desk raises everyone's mood by this much, up to three times it." } },
+    { "key": "hr_unrest", "type": "number", "default": 10, "min": 0, "max": 50, "step": 1,
+      "label": { "en": "HR: mood lost when someone leaves" },
+      "help": { "en": "Everyone's mood drops by this much when a colleague leaves (fired, quit or poached), and by a third of it when someone new joins. Each HR person at work halves it. It fades back over a few minutes." } }
   ]
 }

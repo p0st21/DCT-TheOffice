@@ -1,0 +1,51 @@
+{ "patches": [
+  {
+    "name": "Staff page: a hiring card for the 7th role (HR, added by the mod)",
+    "find": "FF C0 89 44 24 30 83 F8 06 0F 8C ?? ?? ?? ?? 49 8B 95",
+    "offset": 8,
+    "expect": "06",
+    "replace": "07"
+  },
+  {
+    "name": "Staff: the game also makes candidates for the 7th role (HR)",
+    "find": "0F 8C ?? ?? ?? ?? FF C5 83 FD 06 0F 8C ?? ?? ?? ?? 45",
+    "offset": 10,
+    "expect": "06",
+    "replace": "07"
+  },
+  {
+    "name": "Staff: the headhunter also brings candidates for the 7th role (HR)",
+    "find": "48 8D 55 7F FF 50 10 FF C7 83 FF 06 0F 8C ?? ?? ?? ?? 40",
+    "offset": 11,
+    "expect": "06",
+    "replace": "07"
+  },
+  {
+    "name": "Staff page: the 7th card gets its own candidate list (size of the per-role list)",
+    "find": "83 F8 06 7D 41 BB 06 00 00 00 4D 8B CD 2B D8",
+    "offset": 0,
+    "expect": "83 F8 06 7D 41 BB 06",
+    "replace": "83 F8 07 7D 41 BB 07"
+  },
+  {
+    "name": "Staff page: fill the candidate list of the 7th card too",
+    "find": "FF C6 49 FF C4 83 FE 06 0F 8C ?? ?? ?? ?? 48 8B 9F C8 03 00 00",
+    "offset": 7,
+    "expect": "06",
+    "replace": "07"
+  },
+  {
+    "name": "Staff summary: output per role has 7 entries (zeroes the 7th instead of adding to memory past the list)",
+    "find": "83 3B 06 44 89 67 08 74 1F BA 04 00 00 00 48 89 5C 24 28 8B CA 44 89 64 24 20 4C 8B CF 41 B8 06 00 00 00 E8 ?? ?? ?? ?? 8B 4F 08 3B 0B 75 12 B9 04 04 00 00 4C 8B C3 48 8B D7 E8 ?? ?? ?? ?? 8B",
+    "offset": 0,
+    "expect": "83 3B 06 44 89 67 08 74 1F BA 04 00 00 00 48 89 5C 24 28 8B CA 44 89 64 24 20 4C 8B CF 41 B8 06 00 00 00 E8 C3 83 14 FC 8B 4F 08 3B 0B 75 12 B9 04 04 00 00 4C 8B C3 48 8B D7 E8 3C 76 14 FC 8B",
+    "replace": "83 3B 07 44 89 67 08 74 1F BA 04 00 00 00 48 89 5C 24 28 8B CA 44 89 64 24 20 4C 8B CF 41 B8 07 00 00 00 E8 C3 83 14 FC 48 8B 07 4C 89 20 4C 89 60 08 4C 89 60 10 B9 06 00 00 00 E9 CE 00 00 00"
+  },
+  {
+    "name": "Staff summary: head count per role has 7 entries, so the HR card shows how many are hired",
+    "find": "83 3B 06 44 89 66 08 74 1F BA 04 00 00 00 48 89 5C 24 28 8B CA 44 89 64 24 20 4C 8B CE 41 B8 06 00 00 00 E8 ?? ?? ?? ?? 8B 4E 08 3B 0B 75 12 B9 04 04 00 00 4C 8B C3 48 8B D6 E8 ?? ?? ?? ?? 8B",
+    "offset": 0,
+    "expect": "83 3B 06 44 89 66 08 74 1F BA 04 00 00 00 48 89 5C 24 28 8B CA 44 89 64 24 20 4C 8B CE 41 B8 06 00 00 00 E8 9A 82 14 FC 8B 4E 08 3B 0B 75 12 B9 04 04 00 00 4C 8B C3 48 8B D6 E8 13 75 14 FC 8B",
+    "replace": "83 3B 07 44 89 66 08 74 1F BA 04 00 00 00 48 89 5C 24 28 8B CA 44 89 64 24 20 4C 8B CE 41 B8 07 00 00 00 E8 9A 82 14 FC 48 8B 06 4C 89 20 4C 89 60 08 4C 89 60 10 BA 06 00 00 00 E9 CE 00 00 00"
+  }
+] }

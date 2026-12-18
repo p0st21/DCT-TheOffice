@@ -17,8 +17,10 @@ local Card = require("card")
 local Portal = require("portal")
 local Bank = require("bank")
 local Floors = require("floors")
+local HR = require("hr")
 
-local cfg = DCT.config({ price = 2500000, price_upper = 1500000, lights = true, ports = true, doorway = "live" })
+local cfg = DCT.config({ price = 2500000, price_upper = 1500000, lights = true, ports = true, doorway = "live",
+  hr_mood = 5, hr_unrest = 10 })
 local price = math.floor(math.max(0, tonumber(cfg.price) or 2500000))
 local price_upper = math.floor(math.max(0, tonumber(cfg.price_upper) or 1500000))
 local live_view = cfg.doorway ~= "door"
@@ -1248,6 +1250,8 @@ DCT.key("LEFT_MOUSE_BUTTON", function()
     if gs and has_mark(gs, MARK) then toggle_view() else buy() end
   elseif Card.button_hovered(2) then
     buy_upper()
+  elseif Card.button_hovered(3) then
+    if not HR.open() then DCT.toast("Close the other menu first", "warning") end
   end
 end)
 
@@ -1445,7 +1449,9 @@ local function tick()
   local host = is_host(gs)
   local mine = has_mark(gs, MARK)
   S.two = mine and DCT.has_mark(UPPER_MARK) or false
-  local ok, e = pcall(Card.update, card_state(gs, host, mine))
+  local state = card_state(gs, host, mine)
+  if host and not HR.native() then state.button3, state.enabled3 = "HR", true end   -- HR menu when the game has no HR card
+  local ok, e = pcall(Card.update, state)
   if not ok and not S.card_warned then S.card_warned = true; DCT.warn("card: %s", tostring(e)) end
   if host then                                                -- desk banks just placed: built for real
     for n = 1, Bank.MAX do
@@ -1511,6 +1517,22 @@ DCT.every(1, function()
   if not ok and S.view_error ~= e then S.view_error = e; DCT.warn("live view: %s", tostring(e)) end
 end)
 
+-- HR (hr.lua): the role is added once per game start, the effects run on the host.
+HR.cfg = cfg
+cfg.hr_mood = math.max(0, math.min(20, tonumber(cfg.hr_mood) or 5))
+cfg.hr_unrest = math.max(0, math.min(50, tonumber(cfg.hr_unrest) or 10))
+local function add_hr_role()
+  local role, why = HR.add_role()
+  if role then DCT.log("staff role %d is HR", role) else DCT.warn("no HR role: %s", tostring(why)) end
+end
+pcall(add_hr_role)                                          -- now, before a save with HR people loads
+DCT.on("game_ready", function() HR.reset(); add_hr_role() end)
+DCT.on("map_loaded", function() HR.reset() end)
+DCT.every(2000, function()
+  local ok, e = pcall(HR.tick, cfg, 2)
+  if not ok and S.hr_error ~= e then S.hr_error = e; DCT.warn("HR: %s", tostring(e)) end
+end)
+
 -- A port that loaded before the halls were readable gets its socket here.
 DCT.on("game_ready", function()
   DCT.after(2000, function()
@@ -1524,6 +1546,26 @@ local DATACENTER = { { x = 1015, y = -200, hx = 15, hy = 1730 }, { x = -2015, y 
   { x = -500, y = 1515, hx = 1500, hy = 15 }, { x = -500, y = -1915, hx = 1500, hy = 15 } }
 local GARAGE = { { x = 1015, y = -200, hx = 15, hy = 480 }, { x = 285, y = -200, hx = 15, hy = 480 },
   { x = 650, y = 265, hx = 350, hy = 15 }, { x = 650, y = -665, hx = 350, hy = 15 } }
+
+DCT.test("hr: salary, mood bonus, unrest and top-up math", function()
+  assert(math.abs(HR.salary(45, 1.1, 1, 0.85, 0.075) - 42.075) < 1e-6, "salary")
+  assert(HR.bonus(0, 5, 15) == 0 and HR.bonus(2, 5, 15) == 10 and HR.bonus(5, 5, 15) == 15, "bonus")
+  assert(HR.hit(10, 0) == 10 and HR.hit(10, 1) == 5 and HR.hit(10, 2) == 2.5, "hit")
+  assert(HR.top_up(0, 10, 1, 0.05, 2) == 0.1 and HR.top_up(9.95, 10, 2, 0.05, 2) == 10, "top-up")
+  assert(HR.top_up(12, 10, 1, 0.05, 2) == 12 and HR.top_up(-3, 10, 0, 0.05, 2) == -3, "top-up never down, nothing without HR")
+end)
+
+DCT.test("hr: the game's staff list has HR as role 6 and the team is readable", function()
+  local s = StaticFindObject("/Script/AITycoon.Default__DCTStaffSettings")
+  assert(s and s:IsValid(), "staff settings")
+  assert(s.Roles:GetArrayNum() == 7, "roles: " .. s.Roles:GetArrayNum())
+  assert(s.Roles[7].DisplayName:ToString() == "HR", "role 6 is " .. s.Roles[7].DisplayName:ToString())
+  assert(s.Roles[6].DisplayName:ToString() ~= "HR", "technician untouched")
+  local st = DCT.game_state().Staff
+  assert(st and st:IsValid(), "staff component")
+  local e = st.Employees
+  for i = 1, e:GetArrayNum() do local _ = e[i].MoodBoost + e[i].Role + e[i].State end
+end)
 
 DCT.test("layout: door where the player chose it in the Datacenter hall", function()
   local L = Layout.compute(Layout.inside(DATACENTER))
