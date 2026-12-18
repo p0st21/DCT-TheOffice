@@ -18,10 +18,36 @@ local SETTINGS = "/Script/AITycoon.Default__DCTStaffSettings"
 local ID_BASE = 9000000      -- candidate ids of ours: far above the game's counter
 local STATE_ARRIVING, STATE_WORKING, STATE_IDLE, STATE_LEAVING = 0, 1, 2, 8
 
+-- Names for HR candidates: names.txt in the mod folder, one per line; these when it is missing or empty.
+HR.NAMES_FILE = "names.txt"
 local FIRST = { "Harper", "Morgan", "Riley", "Quinn", "Avery", "Jordan", "Taylor", "Casey", "Rowan", "Emery", "Skyler",
   "Hayden", "Reese", "Dakota", "Sage", "Parker" }
 
 -- Pure helpers (tested) ------------------------------------------------------------------------------------
+
+-- The names in a names file: one per line; blank lines, "#" comments and repeats are skipped, at most 40 characters.
+function HR.parse_names(text)
+  local out, seen = {}, {}
+  text = (text or ""):gsub("^\239\187\191", "")         -- a BOM from Notepad
+  for line in text:gmatch("[^\r\n]+") do
+    local name = line:gsub("#.*$", ""):match("^%s*(.-)%s*$")
+    if name ~= "" and #name <= 40 and not seen[name:lower()] then
+      seen[name:lower()] = true
+      out[#out + 1] = name
+    end
+  end
+  return out
+end
+
+-- A random name from `list` that is not in `taken` (a set of lower-case names); any name when all are taken.
+function HR.pick_name(list, taken, random)
+  random = random or math.random
+  if #list == 0 then return nil end
+  local free = {}
+  for _, n in ipairs(list) do if not taken[n:lower()] then free[#free + 1] = n end end
+  if #free == 0 then free = list end
+  return free[random(#free)]
+end
 
 -- Salary per minute like the game's: level salary x role factor x star factor.
 function HR.salary(level_salary, role_factor, stars, star_base, star_step)
@@ -124,9 +150,60 @@ end
 
 -- State kept per world --------------------------------------------------------------------------------------
 
-local S = { offers = {}, next_offer = 0, known = nil, n = 0 }
+local S = { offers = {}, next_offer = 0, known = nil, n = 0, names = nil }
 
 local function role_def(s, i) return s.Roles[i + 1] end
+
+-- The names list, read once per loaded save (so an edited names.txt is used after loading a save).
+function HR.names()
+  if S.names then return S.names end
+  local list = {}
+  local dir = DCT.mod and DCT.mod.dir
+  local f = dir and io.open(dir .. "/" .. HR.NAMES_FILE, "rb")
+  if f then
+    list = HR.parse_names(f:read("a"))
+    f:close()
+  end
+  if #list == 0 then list = FIRST end
+  S.names = list
+  return list
+end
+
+-- Names in use by the team and the candidates, lower case.
+local function taken_names(st)
+  local taken = {}
+  for _, arr in ipairs({ st.Employees, st.Candidates }) do
+    for i = 1, arr:GetArrayNum() do
+      local ok, n = pcall(function() return arr[i].Name:ToString() end)
+      if ok and n then taken[n:lower()] = true end
+    end
+  end
+  return taken
+end
+
+-- Gives the game's HR candidates names from the list. A candidate already named from the list is left alone, so
+-- names stay the same over a save and load.
+local function name_candidates(st)
+  local list = HR.names()
+  local inlist = {}
+  for _, n in ipairs(list) do inlist[n:lower()] = true end
+  local c = st.Candidates
+  local taken
+  for i = 1, c:GetArrayNum() do
+    local cand = c[i]
+    if cand.Role == HR.ROLE then
+      local name = cand.Name:ToString()
+      if not inlist[name:lower()] then
+        taken = taken or taken_names(st)
+        local new = HR.pick_name(list, taken)
+        if new then
+          cand.Name = new
+          taken[new:lower()] = true
+        end
+      end
+    end
+  end
+end
 
 local function new_offer(s)
   local stars = math.random(1, 5)
@@ -134,7 +211,7 @@ local function new_offer(s)
   local lvl = s.Levels[level + 1]
   local pay = HR.salary(lvl.Salary, role_def(s, HR.ROLE).SalaryFactor, stars, s.StarSalaryBase, s.StarSalaryStep)
   S.n = S.n + 1
-  return { id = ID_BASE + (os.time() % 100000) * 10 + S.n % 10, name = FIRST[math.random(#FIRST)], stars = stars,
+  return { id = ID_BASE + (os.time() % 100000) * 10 + S.n % 10, name = HR.pick_name(HR.names(), {}), stars = stars,
     level = level, level_name = lvl.DisplayName:ToString(), salary = math.floor(pay + 0.5) }
 end
 
@@ -206,6 +283,7 @@ function HR.tick(cfg, dt)
     for id in pairs(S.known) do if not ids[id] then left = left + 1 end end
   end
   S.known = ids
+  name_candidates(st)
   local hit = HR.hit(cfg.hr_unrest * 0.3, present) * joined + HR.hit(cfg.hr_unrest, present) * left
   local bonus = HR.bonus(present, cfg.hr_mood, 3 * cfg.hr_mood)
   local text = present > 0 and string.format("Looking after the team (mood +%d)", math.floor(bonus + 0.5)) or nil
@@ -290,6 +368,6 @@ function HR.open()
 end
 
 -- A new world: offers and the joined/left memory start again.
-function HR.reset() S.offers, S.next_offer, S.known, S.present, S.bonus = {}, 0, nil, 0, 0 end
+function HR.reset() S.offers, S.next_offer, S.known, S.present, S.bonus, S.names = {}, 0, nil, 0, 0, nil end
 
 return HR

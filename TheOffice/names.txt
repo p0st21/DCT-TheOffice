@@ -1,0 +1,20 @@
+# Names for HR candidates, one per line. Lines starting with # are skipped.
+# Changes are used after you load a save. Without any names here the mod uses its own list.
+# Note: updating the mod (also with the launcher) replaces this file: keep a copy of your list.
+Michael
+Dwight
+Jim
+Pam
+Ryan
+Kelly
+Andy
+Stanley
+Kevin
+Angela
+Oscar
+Phyllis
+Meredith
+Creed
+Toby
+Darryl
+Erin

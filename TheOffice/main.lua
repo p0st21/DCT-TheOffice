@@ -1567,6 +1567,15 @@ DCT.test("hr: the game's staff list has HR as role 6 and the team is readable", 
   for i = 1, e:GetArrayNum() do local _ = e[i].MoodBoost + e[i].Role + e[i].State end
 end)
 
+DCT.test("hr: names list from names.txt", function()
+  local l = HR.parse_names("\239\187\191Ada\r\n\n# comment\n  Grace Hopper  \nada # repeat\n" .. string.rep("x", 41) .. "\nLinus")
+  assert(table.concat(l, "|") == "Ada|Grace Hopper|Linus", "parse: " .. table.concat(l, "|"))
+  assert(HR.pick_name(l, { ada = true, ["grace hopper"] = true }) == "Linus", "skips taken names")
+  assert(HR.pick_name(l, { ada = true, ["grace hopper"] = true, linus = true }) ~= nil, "any name when all are taken")
+  assert(HR.pick_name({}, {}) == nil, "empty list")
+  assert(#HR.names() > 0, "names.txt or the built-in list")
+end)
+
 DCT.test("layout: door where the player chose it in the Datacenter hall", function()
   local L = Layout.compute(Layout.inside(DATACENTER))
   assert(L.door.x == -1810, "door at " .. L.door.x)
