@@ -88,7 +88,9 @@ function Portal.update(views, eye, look)
       local mx, my = (d.x1 + d.x2) / 2 - eye.X, v.plane - eye.Y
       local far = mx * mx + my * my > Portal.RANGE * Portal.RANGE
       local facing = look.X * mx + look.Y * my > 0          -- the door is in front of the camera
-      local on = dist > Portal.MIN and not far and facing
+      -- On the door's floor: from the hall's floor the balcony door above shows its closed leaf, and the other way.
+      local level = eye.Z > d.z1 - 50 and eye.Z < d.z2 + 100
+      local on = dist > Portal.MIN and not far and facing and level
       if on ~= v.on then
         v.on = on
         v.comp.bCaptureEveryFrame = on

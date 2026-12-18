@@ -29,6 +29,10 @@ sofas and plants.
   workstations on the other.
 - **Building inside:** everything the build menu offers can be placed in the office as in the hall. Workstations
   work too: staff can walk in.
+- **A second floor** (bought separately, once the office is yours): an upper storey over the whole office, reached
+  by a stairwell built onto the office's west side, with its own ceiling lights. Through a second door above the
+  office door you step out onto a **balcony over your hall** (with a railing). The wall sockets get a second power
+  and data socket upstairs, right above the ones on the ground floor, so you can cable desks on both floors.
 - **Desk banks:** four new build items, **Desk bank 2 x 1** to **Desk bank 2 x 4**: two rows of workstations back
   to back, already cabled to an 8-way power box and an 8-way network switch at the end of the bank. Plug power and
   network into those two boxes and every desk in the bank is connected. They work anywhere you can build, office
@@ -83,6 +87,17 @@ its README for details.
 On the Office card, the button **Live view: on / off** switches the live view. When it is off, the doorway has a
 wooden door that you walk through.
 
+### The second floor
+
+1. Once the office is yours, the Office card shows a second button, **2nd floor $1,500,000**. Click it, then click
+   **Confirm** within a few seconds. The money is only taken if the floor could be built.
+2. The stairs are in a stairwell on the west side of the office: the opening is in the office's west wall, next to
+   the hall's wall. They come out on the upper floor at the back of the office.
+3. Upstairs, the door above the office door leads onto the balcony in the hall. It follows the Doorway setting
+   (live view or door) like the office door.
+4. The upstairs power and data sockets sit on the wall above the ground floor ones. Cable your upstairs desks from
+   them.
+
 ### Desk banks
 
 1. In the build menu, in the same category as the Workstation, pick **Desk bank 2 x 1**, **2 x 2**, **2 x 3** or **2 x 4** (that
@@ -105,6 +120,7 @@ In the DCT Launcher, or in `DCTMods/TheOffice/config.json`:
 | Setting | Default | |
 |---|---|---|
 | Price of the office | $2,500,000 | |
+| Price of the second floor | $1,500,000 | Bought on the Office card once the office is yours |
 | Doorway | Live view | **Live view** or **Door**. The Office card switches it too |
 | Ceiling lights in the office | on | |
 | Power and data sockets through the wall | on | Placed once per hall |
@@ -126,6 +142,16 @@ In the DCT Launcher, or in `DCTMods/TheOffice/config.json`:
   can't reach them.
 - When you upgrade your hall, the move into the new office happens once. Something whose new place is blocked stays
   where it was, and a message tells you how many things moved.
+- **Staff and the second floor:** the game's staff only know one floor. A worker with a desk upstairs walks to the
+  spot right below it on the ground floor and then appears in the chair upstairs, and drops back to the ground floor
+  when getting up. The work itself is normal. (Steering them up the stairs was tried: the game pulls them back to
+  the ground floor every few seconds.)
+- **Building on two floors:** the game's rule "leave the cell in front of the sockets free" doesn't know about
+  floors, so a desk downstairs would block the same spot upstairs. The mod checks that rule again for the floor you
+  build on and allows it when nothing on that floor is in the way. This works with the game in English; in other
+  languages the game's own rule stays as it is.
+- Moving a desk that has cables plugged in asks you to press twice because the cables "will be disconnected". That
+  is the game's own warning; the cables stay plugged in.
 - A desk bank is only a shortcut: once built, it is normal workstations, boxes and cables, saved by the game and
   still there without the mod. You can move, remove or recable any part of it as usual.
 - The game sets a power box stacked on a switch slightly into the switch. The mod lifts 8-way power boxes standing
@@ -139,6 +165,11 @@ building workstations inside, with staff walking in and working, and the wall so
 upgrading Garage to Warehouse to Logistics to Datacenter, with the office's things and sockets moving along; loading
 the save again. Desk banks: placing 2 x 1, 2 x 2 and 2 x 4, the cables showing and staying after loading the save, the power
 box sitting on the switch, and a bank that doesn't fit being taken back.
+
+Second floor (Datacenter hall): buying it, the stairs and the balcony with the live view, placing and moving
+workstations upstairs (also above desks downstairs), cables from the upstairs sockets powering a desk, and a worker
+taking an upstairs desk (the game's way, see above). The second floor in the smaller halls and moving it along with an
+upgrade were not tested yet.
 
 Staff moving along with their desks during an upgrade was only tested by moving one desk; the full upgrade with it
 was not tested yet. A whole desk bank fed through its two boxes was not tested yet (a cable written the same way

@@ -93,24 +93,40 @@ local function build(p)
   pcall(function() ts:SetSize({ SizeRule = 1, Value = 1 }) end)              -- fill
   pcall(function() ts:SetVerticalAlignment(2) end)
 
-  local button = nil
-  pcall(function() button = new("/Script/AITycoon.DCTStyledButton", outer); button:SetKind(0) end)
-  if not valid(button) then button = new("/Script/UMG.Border", outer) end    -- plain, but still clickable
-  local label = new("/Script/UMG.TextBlock", outer)
-  style_like(label, title_like, 14)
-  pcall(function() label:SetVisibility(3) end)                               -- the button gets the mouse
-  local inner = button:SetContent(label)
-  pcall(function() inner:SetPadding({ Left = 16, Top = 8, Right = 16, Bottom = 8 }); inner:SetHorizontalAlignment(2); inner:SetVerticalAlignment(2) end)
-  local bs = row:AddChildToHorizontalBox(button)
-  pcall(function() bs:SetPadding({ Left = 16, Top = 0, Right = 0, Bottom = 0 }); bs:SetVerticalAlignment(2) end)
+  local function make_button(left)
+    local button = nil
+    pcall(function() button = new("/Script/AITycoon.DCTStyledButton", outer); button:SetKind(0) end)
+    if not valid(button) then button = new("/Script/UMG.Border", outer) end    -- plain, but still clickable
+    local label = new("/Script/UMG.TextBlock", outer)
+    style_like(label, title_like, 14)
+    pcall(function() label:SetVisibility(3) end)                               -- the button gets the mouse
+    local inner = button:SetContent(label)
+    pcall(function() inner:SetPadding({ Left = 16, Top = 8, Right = 16, Bottom = 8 }); inner:SetHorizontalAlignment(2); inner:SetVerticalAlignment(2) end)
+    local bs = row:AddChildToHorizontalBox(button)
+    pcall(function() bs:SetPadding({ Left = left, Top = 0, Right = 0, Bottom = 0 }); bs:SetVerticalAlignment(2) end)
+    return { button = button, label = label }
+  end
+  local buttons = { make_button(16), make_button(8) }
 
   local slot = column:AddChildToVerticalBox(root)
   pcall(function() slot:SetPadding(milestones.Slot.Padding) end)
-  W = { page = p, root = root, title = title, meta = meta, button = button, label = label, shown = {} }
+  W = { page = p, root = root, title = title, meta = meta, buttons = buttons, shown = { {}, {} } }
   DCT.log("card added to the Locations page%s", title_like and "" or " (plain look)")
 end
 
--- state: { meta = text, button = text, enabled = bool, visible = bool }
+local function show_button(b, s, text, enabled)
+  if s.text ~= text then s.text = text; b.label:SetText(FText(text or "")) end
+  local vis = text ~= nil
+  if s.vis ~= vis then s.vis = vis; b.button:SetVisibility(vis and 0 or 1) end
+  enabled = enabled == true
+  if s.enabled ~= enabled then
+    s.enabled = enabled
+    pcall(function() b.button:SetIsEnabled(enabled) end)
+    pcall(function() b.label:SetRenderOpacity(enabled and 1 or 0.45) end)
+  end
+end
+
+-- state: { meta = text, button = text, enabled = bool, button2 = text or nil (hidden), enabled2 = bool }
 function Card.update(state)
   local p = page()
   if not p then return end
@@ -118,22 +134,16 @@ function Card.update(state)
     W = nil
     build(p)
   end
-  local s = W.shown
-  if s.meta ~= state.meta then s.meta = state.meta; W.meta:SetText(FText(state.meta)) end
-  if s.button ~= state.button then s.button = state.button; W.label:SetText(FText(state.button or "")) end
-  local vis = state.button ~= nil
-  if s.vis ~= vis then s.vis = vis; W.button:SetVisibility(vis and 0 or 1) end
-  if s.enabled ~= state.enabled then
-    s.enabled = state.enabled
-    pcall(function() W.button:SetIsEnabled(state.enabled) end)
-    pcall(function() W.label:SetRenderOpacity(state.enabled and 1 or 0.45) end)
-  end
+  if W.meta_shown ~= state.meta then W.meta_shown = state.meta; W.meta:SetText(FText(state.meta)) end
+  show_button(W.buttons[1], W.shown[1], state.button, state.enabled)
+  show_button(W.buttons[2], W.shown[2], state.button2, state.enabled2)
 end
 
--- True if the button is under the mouse, shown and enabled.
-function Card.button_hovered()
-  if not W or not valid(W.button) or not W.shown.vis or not W.shown.enabled then return false end
-  local ok, r = pcall(function() return W.root:IsVisible() and W.button:IsHovered() end)
+-- True if button i (1 or 2) is under the mouse, shown and enabled.
+function Card.button_hovered(i)
+  local b, s = W and W.buttons[i or 1], W and W.shown[i or 1]
+  if not b or not valid(b.button) or not s.vis or not s.enabled then return false end
+  local ok, r = pcall(function() return W.root:IsVisible() and b.button:IsHovered() end)
   return ok and r == true
 end
 

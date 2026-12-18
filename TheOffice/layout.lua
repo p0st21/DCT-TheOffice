@@ -27,6 +27,21 @@ Layout.PORT_GAP = 75       -- between the two ports, middle to middle
 Layout.PORT_OUT = 37.5     -- from the wall's hall face to the port's middle
 Layout.SOCKET_HEIGHT = 35  -- of the office-side socket above the floor
 Layout.CELL = 25           -- the game's build grid
+-- Second floor: the ground floor's ceiling (300) becomes a 20 cm slab whose top is the upper floor.
+Layout.FLOOR = 0.6         -- floor height of the halls
+Layout.UPPER = 320         -- the upper floor
+Layout.UPPER_HEIGHT = 300  -- from the upper floor to its ceiling
+Layout.WALL = 15           -- the office's own walls
+-- A stairwell on the west side of the office, outside it, so nothing built in the office is in the way. Staff walk
+-- steps of up to 35 cm and slopes of up to 44 degrees (RecastNavMesh-Default): 16 risers of 20 cm on 27 cm treads.
+Layout.STAIR_WIDTH = 130   -- inside the stairwell
+Layout.STAIR_RISERS = 16
+Layout.STAIR_TREAD = 27
+Layout.STAIR_LANDING = 140 -- at the foot and the head of the stairs; the openings into the office are on them
+Layout.OPENING_HALF = 60   -- half the width of the openings from the stairwell into the office (120 cm)
+-- A balcony on the hall side of the wall in front of the upper door, as high as the upper floor.
+Layout.BALCONY_HALF = 200  -- along the wall, from the door's middle each way (never past the hall's west wall)
+Layout.BALCONY_DEPTH = 200 -- into the hall
 
 -- walls: list of { x, y, hx, hy } (middle and half size of each side wall's box, seen from above).
 -- Returns the hall's inside { west, east, south, north } and the south wall's thickness, or nil and a reason.
@@ -73,18 +88,55 @@ function Layout.compute(hall, thick)
     wall_inner = hall.south,                              -- the hall side of the south wall
     wall_outer = y2,
     extend = extend,
-    door = { x = door_x, x1 = door_x - L.DOOR_HALF, x2 = door_x + L.DOOR_HALF, height = L.DOOR_HEIGHT },
+    -- z1: the door's sill, height: its top (both above the world's zero, like every z here).
+    door = { x = door_x, x1 = door_x - L.DOOR_HALF, x2 = door_x + L.DOOR_HALF, z1 = L.FLOOR, height = L.DOOR_HEIGHT },
     room = { x1 = x1, x2 = x2, y1 = y2 - depth, y2 = y2, height = L.ROOM_HEIGHT },
     ports = {},
   }
-  -- East of the door, seen from the office: where the player marked them. Each socket goes straight through the wall.
+  -- East of the door, seen from the office: where the player marked them. Each socket goes straight through the wall;
+  -- the second floor gets one more right above it.
   for i, name in ipairs({ "PowerDistributor3", "NetworkSwitch3" }) do
     local x = hall.west + L.PORT_START + (i - 1) * L.PORT_GAP
     local y = hall.south + L.PORT_OUT
     o.ports[i] = { name = name, x = x, y = y,
-      socket = { x = 0, y = (y2 - 3) - y, z = L.SOCKET_HEIGHT } }   -- relative to the port, on the office face
+      socket = { x = 0, y = (y2 - 3) - y, z = L.SOCKET_HEIGHT },    -- relative to the port, on the office face
+      socket_up = { x = 0, y = (y2 - 3) - y, z = L.UPPER - L.FLOOR + L.SOCKET_HEIGHT } }
   end
+  o.upper = Layout.upper(o)
   return o
+end
+
+-- The second floor of layout o: upper room, the door to the balcony above the office door, the balcony, the
+-- stairwell with its steps, and the area staff need.
+function Layout.upper(o)
+  local L = Layout
+  local r, d, t = o.room, o.door, L.WALL
+  local up = { z = L.UPPER, height = L.UPPER + L.UPPER_HEIGHT }
+  up.door = { x = d.x, x1 = d.x1, x2 = d.x2, z1 = L.UPPER, height = L.UPPER + L.DOOR_HEIGHT }
+  up.balcony = { x1 = math.max(o.hall.west, d.x - L.BALCONY_HALF), x2 = math.min(o.hall.east, d.x + L.BALCONY_HALF),
+    y1 = o.wall_inner, y2 = o.wall_inner + L.BALCONY_DEPTH, z = L.UPPER }
+  -- The stairwell: inside x sx1..sx2 (its east side is the office's west wall), y from the hall's wall south.
+  local sx2 = r.x1 - t
+  local sx1 = sx2 - L.STAIR_WIDTH
+  local sy2 = r.y2 - t                                   -- north wall against the hall's wall
+  local foot = sy2 - L.STAIR_LANDING
+  local treads = L.STAIR_RISERS - 1
+  local head = foot - treads * L.STAIR_TREAD
+  local sy1 = head - L.STAIR_LANDING
+  local rise = (L.UPPER - L.FLOOR) / L.STAIR_RISERS
+  local steps = {}
+  for i = 1, treads do
+    steps[i] = { y1 = foot - i * L.STAIR_TREAD, y2 = foot - (i - 1) * L.STAIR_TREAD, top = L.FLOOR + i * rise }
+  end
+  up.stairs = { x1 = sx1, x2 = sx2, y1 = sy1, y2 = sy2, foot = foot, head = head, rise = rise, steps = steps,
+    -- the openings in the office's west wall: on the landing at the foot (ground floor) and at the head (upper floor)
+    low = { y = (sy2 + foot) / 2 }, high = { y = (head + sy1) / 2 } }
+  for _, op in ipairs({ up.stairs.low, up.stairs.high }) do
+    op.y1, op.y2 = op.y - L.OPENING_HALF, op.y + L.OPENING_HALF
+  end
+  -- Staff work and walk in the office, both floors, and the stairwell.
+  up.area = { sx1 - t, math.min(r.y1, sy1) - t, r.x2, r.y2 }
+  return up
 end
 
 -- How far everything in the office of hall `from` moves to stand at the same place in the office of hall `to`,

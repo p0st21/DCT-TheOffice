@@ -16,9 +16,11 @@ local Layout = require("layout")
 local Card = require("card")
 local Portal = require("portal")
 local Bank = require("bank")
+local Floors = require("floors")
 
-local cfg = DCT.config({ price = 2500000, lights = true, ports = true, doorway = "live" })
+local cfg = DCT.config({ price = 2500000, price_upper = 1500000, lights = true, ports = true, doorway = "live" })
 local price = math.floor(math.max(0, tonumber(cfg.price) or 2500000))
+local price_upper = math.floor(math.max(0, tonumber(cfg.price_upper) or 1500000))
 local live_view = cfg.doorway ~= "door"
 
 -- In the save's list of XP marks: the office is bought. The marks per hall use DCT.mark, which names them
@@ -26,6 +28,7 @@ local live_view = cfg.doorway ~= "door"
 -- "In_" .. hall (the office has been open behind this hall), "Moved_" .. hall (what was in its office has moved to a
 -- bigger hall's office). This one has no name after the mod's, which DCT.mark can't write, so it stays our own.
 local MARK = "Mod_TheOffice"
+local UPPER_MARK = "Floor2"                    -- DCT.mark: the second floor is bought
 local FLOOR = 0.6                             -- floor height of the halls
 local GRID_MODE = 1                           -- EBaquPlacementMode::Grid: the ports refuse free placement
 
@@ -134,7 +137,7 @@ end
 -- Everything below belongs to one loaded world.
 local S = {}
 local function reset(world)
-  S = { world = world, halls = {}, actors = {}, confirm_until = 0 }
+  S = { world = world, halls = {}, actors = {}, confirm_until = 0, confirm2_until = 0 }
 end
 
 local function hall_info(loc)
@@ -198,8 +201,8 @@ local function architrave(list, d, face, out)
   local y1, y2 = face, face + 4 * out
   if y1 > y2 then y1, y2 = y2, y1 end
   local a, i = ARCHITRAVE, OVERLAP
-  block(list, d.x1 - a + i, y1, FLOOR, d.x1 + i, y2, d.height + i, FRAME, false)
-  block(list, d.x2 - i, y1, FLOOR, d.x2 + a - i, y2, d.height + i, FRAME, false)
+  block(list, d.x1 - a + i, y1, d.z1, d.x1 + i, y2, d.height + i, FRAME, false)
+  block(list, d.x2 - i, y1, d.z1, d.x2 + a - i, y2, d.height + i, FRAME, false)
   block(list, d.x1 - a + i, y1, d.height - i, d.x2 + a - i, y2, d.height + a - i, FRAME, false)
 end
 
@@ -207,11 +210,11 @@ end
 local function leaf(list, d, face, out)
   local y1, y2 = face, face + 2 * out
   if y1 > y2 then y1, y2 = y2, y1 end
-  block(list, d.x1, y1, FLOOR, d.x2, y2, d.height, DOOR_WOOD, false)
+  block(list, d.x1, y1, d.z1, d.x2, y2, d.height, DOOR_WOOD, false)
   local hx = out > 0 and d.x2 - 15 or d.x1 + 5             -- the viewer's right: +X from the hall, -X from the office
   local hy1, hy2 = face + 2 * out, face + 6 * out
   if hy1 > hy2 then hy1, hy2 = hy2, hy1 end
-  block(list, hx, hy1, 100, hx + 10, hy2, 104, { 0.75, 0.75, 0.75 }, false)
+  block(list, hx, hy1, d.z1 + 100, hx + 10, hy2, d.z1 + 104, { 0.75, 0.75, 0.75 }, false)
 end
 
 -- Components the hall-side camera leaves out: every hall's model and the level's ground. They lie between the
@@ -226,14 +229,18 @@ local function hall_models()
   return list
 end
 
-local function build_doorway(L)
-  local list, d = S.actors, L.door
+-- One doorway through the hall's south wall: d is the office door or the upper door to the balcony.
+-- Its live views (if on) are added to S.views.
+local function build_doorway(L, d)
+  local list = S.actors
   local office_face = L.wall_outer - OFFICE_FACE_GAP
-  -- Lining through the wall, and a threshold on the floor.
-  block(list, d.x1 - 3, office_face, FLOOR, d.x1, L.wall_inner, d.height, LINING, false)
-  block(list, d.x2, office_face, FLOOR, d.x2 + 3, L.wall_inner, d.height, LINING, false)
+  -- Lining through the wall, and a threshold. Upstairs the threshold is as thick as the floor slab: it is the floor
+  -- from the office to the balcony.
+  local sill = d.z1 > FLOOR + 1 and d.z1 - (Layout.UPPER - Layout.ROOM_HEIGHT) or d.z1
+  block(list, d.x1 - 3, office_face, d.z1, d.x1, L.wall_inner, d.height, LINING, false)
+  block(list, d.x2, office_face, d.z1, d.x2 + 3, L.wall_inner, d.height, LINING, false)
   block(list, d.x1 - 3, office_face, d.height, d.x2 + 3, L.wall_inner, d.height + 3, LINING, false)
-  block(list, d.x1, office_face, FLOOR, d.x2, L.wall_inner, FLOOR + 0.8, LINING, false)
+  block(list, d.x1, office_face, sill, d.x2, L.wall_inner, d.z1 + 0.8, LINING, sill < d.z1)
   architrave(list, d, L.wall_inner, 1)
   architrave(list, d, office_face, -1)
   -- A door leaf on each face. With the live view it shows only from far away (or while the view's camera rests),
@@ -246,11 +253,10 @@ local function build_doorway(L)
     return mine
   end
   local hall_leaf, office_leaf = leaf_of(L.wall_inner, 1), leaf_of(office_face, -1)
-  S.views = nil
   if live_view then
-    local door = { x1 = d.x1, x2 = d.x2, z1 = FLOOR, z2 = d.height }
+    local door = { x1 = d.x1, x2 = d.x2, z1 = d.z1, z2 = d.height }
     local ok, e = pcall(function()
-      S.views = {
+      local views = {
         -- From the hall: the panel just in front of the hall's wall; the cut just behind that wall's face.
         Portal.create({ world = S.world_obj, door = door, side = 1, plane = L.wall_inner + 2, cut = L.wall_inner - 0.5,
           view = 2000, hide = hall_models(), list = list, pixels = 1024, leaf = hall_leaf, hide_actors = office_leaf }),
@@ -258,9 +264,10 @@ local function build_doorway(L)
         Portal.create({ world = S.world_obj, door = door, side = -1, plane = office_face - 1, cut = L.wall_outer + 1,
           view = 6000, list = list, pixels = 1024, leaf = office_leaf, hide_actors = hall_leaf }),
       }
+      S.views = S.views or {}
+      for _, v in ipairs(views) do S.views[#S.views + 1] = v end
     end)
     if not ok then
-      S.views = nil
       DCT.warn("no live view, using doors: %s", tostring(e))
       for _, a in ipairs(hall_leaf) do pcall(function() a:SetActorHiddenInGame(false) end) end
       for _, a in ipairs(office_leaf) do pcall(function() a:SetActorHiddenInGame(false) end) end
@@ -329,7 +336,7 @@ local function plaque(list, f, x, z, text)
   t:SetTextRenderColor(SIGN_TEXT)
 end
 
-local function build_signs(L)
+local function build_signs(L, two)
   local list, d = S.actors, L.door
   local hall, office = face_of(L.wall_inner, 1), face_of(L.wall_outer - OFFICE_FACE_GAP, -1)
   plaque(list, hall, d.x, d.height + ARCHITRAVE + 18, "OFFICE")
@@ -337,41 +344,38 @@ local function build_signs(L)
     for _, port in ipairs(L.ports) do
       local draw = port.name:find("Power") and power_symbol or data_symbol
       for _, f in ipairs({ hall, office }) do draw(list, f, port.x, FLOOR + SYMBOL_HEIGHT) end
+      if two then draw(list, office, port.x, Layout.UPPER + SYMBOL_HEIGHT) end   -- the upstairs socket: office side only
     end
   end
 end
 
 -- The room ------------------------------------------------------------------------------------
 
-local function build_room(L)
-  local list, r, d = S.actors, L.room, L.door
-  local t = 15                                              -- thickness of the office's own walls
-  -- Not movable: in co-op the game sends positions relative to a movable floor (see OutdoorArea).
-  -- It reaches through the doorway to the hall's wall face, so the live view never looks under a floor edge.
-  local floor = block(list, r.x1 - t, r.y1 - t, FLOOR - 20, r.x2 + t, L.wall_inner, FLOOR, CARPET)
-  floor.StaticMeshComponent:SetMobility(1)
-  block(list, r.x1 - t, r.y1 - t, r.height, r.x2 + t, r.y2, r.height + t, CEILING)
-  block(list, r.x1 - t, r.y1 - t, FLOOR, r.x1, r.y2, r.height, WALL)      -- west
-  block(list, r.x2, r.y1 - t, FLOOR, r.x2 + t, r.y2, r.height, WALL)      -- east
-  block(list, r.x1, r.y1 - t, FLOOR, r.x2, r.y1, r.height, WALL)          -- south (back)
-  -- North: the office's own face of the hall wall, with the doorway left open.
-  local y1, y2 = r.y2 - 3, r.y2
-  block(list, r.x1, y1, FLOOR, d.x1, y2, r.height, WALL)
-  block(list, d.x2, y1, FLOOR, r.x2, y2, r.height, WALL)
-  block(list, d.x1, y1, d.height, d.x2, y2, r.height, WALL)
-  block(list, r.x1, r.y1, FLOOR, r.x2, r.y1 + 2, FLOOR + 10, TRIM, false)  -- skirting
-  block(list, r.x1, r.y1, FLOOR, r.x1 + 2, r.y2 - 3, FLOOR + 10, TRIM, false)
-  block(list, r.x2 - 2, r.y1, FLOOR, r.x2, r.y2 - 3, FLOOR + 10, TRIM, false)
+-- A wall along y, x1..x2 thick, from y ya to yb and z za to zb, with openings { y1, y2, z1, z2 } left open.
+local function wall_y(list, x1, x2, ya, yb, za, zb, openings, color)
+  table.sort(openings, function(a, b) return a.y1 < b.y1 end)
+  local y = ya
+  for _, op in ipairs(openings) do
+    block(list, x1, y, za, x2, op.y1, zb, color)
+    if op.z1 > za then block(list, x1, op.y1, za, x2, op.y2, op.z1, color) end
+    block(list, x1, op.y1, op.z2, x2, op.y2, zb, color)
+    y = op.y2
+  end
+  block(list, x1, y, za, x2, yb, zb, color)
+end
+
+-- A lamp about every 4.5 m each way under the ceiling at `top`: shadowed lights are dear, so a big office gets 8,
+-- not 20.
+local function lamps(list, r, top)
   local w, depth = r.x2 - r.x1, r.y2 - r.y1
-  -- A lamp about every 4.5 m each way: shadowed lights are dear, so a big office gets 8, not 20.
   local n = math.max(1, math.floor(w / 450 + 0.5))
   local rows = math.max(2, math.floor(depth / 450 + 0.5))
   for i = 1, n do
     for j = 1, rows do
       local x, y = r.x1 + w * (i - 0.5) / n, r.y1 + depth * (j - 0.5) / rows
-      block(list, x - 60, y - 30, r.height - 3, x + 60, y + 30, r.height, LAMP, false)
+      block(list, x - 60, y - 30, top - 3, x + 60, y + 30, top, LAMP, false)
       if cfg.lights then
-        local c = spawn(list, "/Script/Engine.PointLight", x, y, r.height - 40).PointLightComponent
+        local c = spawn(list, "/Script/Engine.PointLight", x, y, top - 40).PointLightComponent
         c:SetMobility(2)
         c:SetCastShadows(true)                               -- so the walls keep the light out of the hall
         c:SetAttenuationRadius(450)
@@ -379,8 +383,120 @@ local function build_room(L)
       end
     end
   end
-  build_doorway(L)
-  local ok, e = pcall(build_signs, L)
+end
+
+-- The stairwell on the west side of the office: two storeys high, the steps rising south from the hall's wall.
+local function build_stairs(L)
+  local list, U, t = S.actors, L.upper, Layout.WALL
+  local s, top = U.stairs, U.height
+  local x1, x2, y1, y2 = s.x1, s.x2, s.y1, s.y2
+  block(list, x1 - t, y1 - t, FLOOR - 20, x2, y2 + t, FLOOR, CARPET)
+  block(list, x1 - t, y1 - t, FLOOR, x1, y2 + t, top, WALL)             -- west
+  block(list, x1, y1 - t, FLOOR, x2, y1, top, WALL)                     -- south
+  block(list, x1, y2, FLOOR, x2, y2 + t, top, WALL)                     -- north, against the hall's wall
+  block(list, x1 - t, y1 - t, top, x2, y2 + t, top + t, CEILING)
+  for _, st in ipairs(s.steps) do                                      -- solid down to the floor: no gaps below
+    block(list, x1, st.y1, FLOOR, x2, st.y2, st.top, LINING)
+    block(list, x1, st.y2 - 3, st.top, x2, st.y2, st.top + 0.5, FRAME, false)   -- a darker edge where the foot lands
+  end
+  block(list, x1, y1, FLOOR, x2, s.head, U.z, LINING)                   -- the landing at the head
+  if cfg.lights then
+    local c = spawn(list, "/Script/Engine.PointLight", (x1 + x2) / 2, (y1 + y2) / 2, top - 40).PointLightComponent
+    c:SetMobility(2)
+    c:SetCastShadows(true)
+    c:SetAttenuationRadius(500)
+    c:SetIntensity(7000)
+  end
+  block(list, (x1 + x2) / 2 - 30, (y1 + y2) / 2 - 30, top - 3, (x1 + x2) / 2 + 30, (y1 + y2) / 2 + 30, top, LAMP, false)
+end
+
+-- The balcony on the hall side of the wall, in front of the upper door: a wooden deck with a railing.
+local function build_balcony(L)
+  local list, U = S.actors, L.upper
+  local b, z = U.balcony, U.z
+  block(list, b.x1, b.y1, z - 25, b.x2, b.y2, z, LINING)
+  -- Two corbels against the wall carry it.
+  for _, x in ipairs({ b.x1 + 30, b.x2 - 30 }) do block(list, x - 10, b.y1, z - 85, x + 10, b.y1 + 40, z - 25, FRAME) end
+  -- The railing: a top rail on posts, and a clear wall behind it so nobody falls off.
+  local h = 100
+  local sides = { { b.x1, b.y2 - 5, b.x2, b.y2 } }                     -- along the hall
+  if b.x1 > L.hall.west + 1 then sides[#sides + 1] = { b.x1, b.y1, b.x1 + 5, b.y2 } end
+  sides[#sides + 1] = { b.x2 - 5, b.y1, b.x2, b.y2 }
+  for _, sd in ipairs(sides) do
+    block(list, sd[1], sd[2], z + h - 5, sd[3], sd[4], z + h, FRAME, false)
+    block(list, sd[1], sd[2], z + 10, sd[3], sd[4], z + 14, FRAME, false)
+    local along_x = sd[3] - sd[1] > sd[4] - sd[2]
+    local len = along_x and sd[3] - sd[1] or sd[4] - sd[2]
+    local n = math.max(1, math.floor(len / 100 + 0.5))
+    for i = 0, n do
+      local f = i / n
+      local px = along_x and sd[1] + f * (len - 5) or sd[1]
+      local py = along_x and sd[2] or sd[2] + f * (len - 5)
+      block(list, px, py, z, px + 5, py + 5, z + h - 5, FRAME, false)
+    end
+    local a = DCT.block(sd[1], sd[2], z, sd[3], sd[4], z + h, { hidden = true, group = ROOM })
+    if a then list[#list + 1] = a end
+  end
+end
+
+-- two: with the second floor, its stairs and the balcony.
+local function build_room(L, two)
+  local list, r, d, t = S.actors, L.room, L.door, Layout.WALL
+  local U = L.upper
+  local top = two and U.height or r.height                  -- top of the office's walls
+  S.views = nil
+  -- Not movable: in co-op the game sends positions relative to a movable floor (see OutdoorArea).
+  -- It reaches through the doorway to the hall's wall face, so the live view never looks under a floor edge.
+  local floor = block(list, r.x1 - t, r.y1 - t, FLOOR - 20, r.x2 + t, L.wall_inner, FLOOR, CARPET)
+  floor.StaticMeshComponent:SetMobility(1)
+  if two then
+    block(list, r.x1 - t, r.y1 - t, r.height, r.x2 + t, r.y2, U.z - 1, CEILING)   -- the slab between the floors
+    block(list, r.x1 - t, r.y1 - t, U.z - 1, r.x2 + t, r.y2, U.z, CARPET)        -- carpet on it
+    block(list, r.x1 - t, r.y1 - t, U.height, r.x2 + t, r.y2, U.height + t, CEILING)
+  else
+    block(list, r.x1 - t, r.y1 - t, r.height, r.x2 + t, r.y2, r.height + t, CEILING)
+  end
+  -- West: with the second floor, an opening to the stairwell on each floor.
+  local openings = {}
+  if two then
+    local s = U.stairs
+    openings = { { y1 = s.low.y1, y2 = s.low.y2, z1 = FLOOR, z2 = FLOOR + Layout.DOOR_HEIGHT },
+      { y1 = s.high.y1, y2 = s.high.y2, z1 = U.z, z2 = U.z + Layout.DOOR_HEIGHT } }
+  end
+  wall_y(list, r.x1 - t, r.x1, r.y1 - t, r.y2, FLOOR, top, openings, WALL)
+  block(list, r.x2, r.y1 - t, FLOOR, r.x2 + t, r.y2, top, WALL)          -- east
+  block(list, r.x1, r.y1 - t, FLOOR, r.x2, r.y1, top, WALL)              -- south (back)
+  -- North: the office's own face of the hall wall, with the doorway (and the upper door) left open.
+  local y1, y2 = r.y2 - 3, r.y2
+  block(list, r.x1, y1, FLOOR, d.x1, y2, top, WALL)
+  block(list, d.x2, y1, FLOOR, r.x2, y2, top, WALL)
+  if two then
+    block(list, d.x1, y1, d.height, d.x2, y2, U.door.z1, WALL)
+    block(list, d.x1, y1, U.door.height, d.x2, y2, top, WALL)
+  else
+    block(list, d.x1, y1, d.height, d.x2, y2, top, WALL)
+  end
+  -- Skirting on the back and side walls, on each floor (not across the openings).
+  for _, z in ipairs(two and { FLOOR, U.z } or { FLOOR }) do
+    block(list, r.x1, r.y1, z, r.x2, r.y1 + 2, z + 10, TRIM, false)
+    block(list, r.x2 - 2, r.y1, z, r.x2, r.y2 - 3, z + 10, TRIM, false)
+    local cut = two and (z == FLOOR and U.stairs.low or U.stairs.high)
+    if cut then
+      block(list, r.x1, r.y1, z, r.x1 + 2, cut.y1, z + 10, TRIM, false)
+      block(list, r.x1, cut.y2, z, r.x1 + 2, r.y2 - 3, z + 10, TRIM, false)
+    else
+      block(list, r.x1, r.y1, z, r.x1 + 2, r.y2 - 3, z + 10, TRIM, false)
+    end
+  end
+  lamps(list, r, r.height)
+  build_doorway(L, d)
+  if two then
+    lamps(list, r, U.height)
+    build_stairs(L)
+    build_balcony(L)
+    build_doorway(L, U.door)
+  end
+  local ok, e = pcall(build_signs, L, two)
   if not ok then DCT.warn("signs: %s", tostring(e)) end
 end
 
@@ -422,13 +538,13 @@ end
 
 -- A strip inside each edge of the doorway that only the navigation mesh sees, so staff paths keep clear of the
 -- frame. The mesh counts what blocks pawns or vehicles; these block vehicles only, and nothing in the game is one.
-local function nav_strip(loc, x1, x2, y, hy, height)
+local function nav_strip(loc, x1, x2, y, hy, z1, z2)
   local o = loc:K2_GetActorLocation()
   local at = { Rotation = { X = 0, Y = 0, Z = 0, W = 1 }, Scale3D = { X = 1, Y = 1, Z = 1 },
-    Translation = { X = (x1 + x2) / 2 - o.X, Y = y - o.Y, Z = height / 2 - o.Z } }
+    Translation = { X = (x1 + x2) / 2 - o.X, Y = y - o.Y, Z = (z1 + z2) / 2 - o.Z } }
   local c = loc:AddComponentByClass(class("/Script/Engine.BoxComponent"), false, at, false)
   if not valid(c) then error("could not create a doorway strip", 0) end
-  c:SetBoxExtent({ X = (x2 - x1) / 2, Y = hy, Z = height / 2 }, true)
+  c:SetBoxExtent({ X = (x2 - x1) / 2, Y = hy, Z = (z2 - z1) / 2 }, true)
   c:SetCollisionObjectType(6)                               -- a vehicle too, so the game's own sweeps skip it
   c:SetCollisionResponseToAllChannels(0)
   c:SetCollisionResponseToChannel(6, 2)                     -- ECC_Vehicle: block
@@ -436,24 +552,39 @@ local function nav_strip(loc, x1, x2, y, hy, height)
   return c
 end
 
--- Three boxes around the doorway take over from the south wall. The game may switch the wall of the hall in use
--- on again at any time, so it stays on, but shrunk to a sliver away from the doorway.
-local function open_wall(H)
+local function drop_parts(H)
+  for _, c in ipairs(H.parts or {}) do pcall(function() c:SetCollisionEnabled(0); c:K2_DestroyComponent(c) end) end
+  for _, c in ipairs(H.strips or {}) do pcall(function() c:SetCollisionEnabled(0); c:K2_DestroyComponent(c) end) end
+  H.parts, H.strips, H.parts_two = nil, nil, nil
+end
+
+-- Boxes around the doorway (and the upper door, with the second floor) take over from the south wall. The game may
+-- switch the wall of the hall in use on again at any time, so it stays on, but shrunk to a sliver away from the
+-- doorway.
+local function open_wall(H, two)
   local w, d = H.south, H.layout.door
+  if H.parts and H.parts_two ~= two then drop_parts(H) end
   if not H.parts then
     if w.x > d.x1 - 1 and w.x < d.x2 + 1 then error("the middle of the wall is in the doorway", 0) end
     local bottom, top = w.z - w.hz, w.z + w.hz
     H.parts = {
       wall_box(H.loc, w.comp, w.x - w.hx, d.x1, w.y, w.hy, bottom, top),
       wall_box(H.loc, w.comp, d.x2, w.x + w.hx, w.y, w.hy, bottom, top),
-      wall_box(H.loc, w.comp, d.x1, d.x2, w.y, w.hy, d.height, top),
     }
     -- Deeper than the wall by 25 cm on each side, so paths go straight through, not across a corner.
     local inset, hy = Layout.NAV_INSET, w.hy + 25
     H.strips = {
-      nav_strip(H.loc, d.x1, d.x1 + inset, w.y, hy, d.height),
-      nav_strip(H.loc, d.x2 - inset, d.x2, w.y, hy, d.height),
+      nav_strip(H.loc, d.x1, d.x1 + inset, w.y, hy, 0, d.height),
+      nav_strip(H.loc, d.x2 - inset, d.x2, w.y, hy, 0, d.height),
     }
+    if two then
+      local u = H.layout.upper.door
+      H.parts[3] = wall_box(H.loc, w.comp, d.x1, d.x2, w.y, w.hy, d.height, u.z1)
+      H.parts[4] = wall_box(H.loc, w.comp, d.x1, d.x2, w.y, w.hy, u.height, top)
+    else
+      H.parts[3] = wall_box(H.loc, w.comp, d.x1, d.x2, w.y, w.hy, d.height, top)
+    end
+    H.parts_two = two
   end
   local changed = false
   for _, c in ipairs(H.parts) do if valid(c) and c:GetCollisionEnabled() == 0 then c:SetCollisionEnabled(3); changed = true end end
@@ -521,16 +652,38 @@ end
 -- level's navigation bounds reach (NavMeshBounds_Staff ends at y -2050). DCT.staff_area stretches both over the
 -- office and puts them back on nil. The hall's area grows north as well as south (it can't grow one way only); north
 -- of the hall there is no floor and the wall is closed, so nobody goes there. Not saved: asked again after every load.
--- Returns true when the area was asked for anew.
-local function set_staff_area(H)
+-- With the second floor the area takes in the stairwell, and the navigation bounds (z -100..400 in the level) are
+-- made taller so the upper floor gets a navigation mesh: DCT.staff_area only stretches them sideways, keeping our
+-- height, and puts the level's own height back with the rest. Returns true when the area was asked for anew.
+local NAV_HEADROOM = 250                    -- above the upper floor: the staff are 160 cm tall to the navigation mesh
+
+local function raise_nav(top)
+  local v = DCT.find_all("NavMeshBoundsVolume")[1]
+  local ns = DCT.find_all("NavigationSystemV1")[1]
+  if not (valid(v) and valid(ns)) then return false end
+  local o, e = {}, {}
+  v:GetActorBounds(false, o, e, false)
+  local bottom, now = o.Z - e.Z, o.Z + e.Z
+  if now >= top - 1 then return false end
+  local s, p = v:GetActorScale3D(), v:K2_GetActorLocation()
+  v.RootComponent:SetMobility(2)
+  v:SetActorScale3D({ X = s.X, Y = s.Y, Z = s.Z * (top - bottom) / (2 * e.Z) })
+  v:K2_SetActorLocation({ X = p.X, Y = p.Y, Z = p.Z + (top - now) / 2 }, false, {}, false)
+  ns:OnNavigationBoundsUpdated(v)
+  return true
+end
+
+local function set_staff_area(H, two)
   if not H then
     if S.area then S.area = nil; DCT.staff_area(nil) end
     return false
   end
-  if S.area == H then return false end
+  local key = H.id .. (two and "+2" or "")
+  if S.area == key then return false end
   local r = H.layout.room
-  DCT.staff_area({ r.x1, r.y1, r.x2, r.y2 })
-  S.area = H
+  DCT.staff_area(two and H.layout.upper.area or { r.x1, r.y1, r.x2, r.y2 })
+  if two and raise_nav(H.layout.upper.z + NAV_HEADROOM) then DCT.log("navigation bounds raised for the upper floor") end
+  S.area = key
   return true
 end
 
@@ -539,6 +692,8 @@ end
 -- What of a port stays visible: its input on the hall's wall and the added output on the office's wall.
 local PORT_BODY = { ArtMesh = true, StatusLed = true, StatusText = true, ScreenBezel = true, Screen = true,
   Strip = true, Stripe = true, StackCollar = true }
+
+local OWN_OUTPUTS = 3                         -- of a 3-way distributor or switch; ours come after them
 
 local function yaw_of(c, yaw) c:K2_SetWorldRotation({ Pitch = 0, Yaw = yaw, Roll = 0 }, false, {}, false) end
 
@@ -553,10 +708,9 @@ local function dress_port(actor, port)
       pcall(function() c:SetCollisionEnabled(0) end)
     end
   end
-  local n = actor.OutletPorts:GetArrayNum()
   actor.OutletPorts:ForEach(function(k, v)
     local out = v:get()
-    if k < n then                                           -- the box's own outputs: hidden and not pluggable
+    if k <= OWN_OUTPUTS then                                -- the box's own outputs: hidden and not pluggable
       out:SetVisibility(false, true)
       for j = 0, out:GetNumChildrenComponents() - 1 do pcall(function() out:GetChildComponent(j):SetCollisionEnabled(0) end) end
     else
@@ -567,8 +721,10 @@ local function dress_port(actor, port)
   yaw_of(actor.InputPort, 90)
 end
 
--- Gives a placed distributor or switch at a port's place its socket on the office side and dresses it. The game
--- does not save added outputs, so this runs right after BeginPlay of every object, also while a save loads.
+-- Gives a placed distributor or switch at a port's place its sockets on the office side and dresses it: output 4 on
+-- the ground floor, output 5 upstairs (switched off until the second floor is bought, see upper_sockets). The game
+-- does not save added outputs, so this runs right after BeginPlay of every object, also while a save loads: a cable
+-- on an output that is not back by then is moved to another one.
 local function give_socket(actor)
   local ok, cn = pcall(function() return actor:GetClass():GetFName():ToString() end)
   if not ok or not (cn:find("PowerDistributor3") or cn:find("NetworkSwitch3")) then return end
@@ -577,12 +733,29 @@ local function give_socket(actor)
     for _, port in ipairs(L.ports) do
       if cn:find(port.name) and math.abs(p.X - port.x) < 1 and math.abs(p.Y - port.y) < 1 then
         local n = DCT.ports.count(actor)
-        if n and n < 4 then DCT.ports.add(actor, 4, { at = { port.socket } }) end
-        if DCT.ports.count(actor) == 4 then
+        if n and n >= OWN_OUTPUTS and n < OWN_OUTPUTS + 2 then
+          local want, at = { port.socket, port.socket_up }, {}
+          for i = n - OWN_OUTPUTS + 1, 2 do at[#at + 1] = want[i] end
+          DCT.ports.add(actor, OWN_OUTPUTS + 2, { at = at })
+        end
+        if DCT.ports.count(actor) == OWN_OUTPUTS + 2 then
           local ok2, e = pcall(dress_port, actor, port)
           if not ok2 then DCT.warn("port not dressed: %s", tostring(e)) end
         end
         return true
+      end
+    end
+  end
+end
+
+-- The upstairs sockets show and take a cable only with the second floor.
+local function upper_sockets(L, two)
+  for _, port in ipairs(L.ports) do
+    for _, a in ipairs(DCT.find_all("DCTDistributor")) do
+      local p = a:K2_GetActorLocation()
+      if a:GetClass():GetFName():ToString():find(port.name) and math.abs(p.X - port.x) < 1 and math.abs(p.Y - port.y) < 1
+          and DCT.ports.count(a) == OWN_OUTPUTS + 2 and DCT.ports.is_active(a, OWN_OUTPUTS + 2) ~= two then
+        DCT.ports.set_active(a, OWN_OUTPUTS + 2, two)
       end
     end
   end
@@ -977,25 +1150,33 @@ local function close_all()
     pcall(stretch_zone, H.layout, false)
   end
   pcall(set_staff_area, nil)
-  S.built = nil
+  S.built, S.built_two = nil, nil
 end
 
-local function open_all(H)
+-- two: with the second floor.
+local function open_all(H, two)
+  two = two == true
   local changed = false
-  if S.built ~= H then
+  if S.built ~= H or S.built_two ~= two then
     if S.built then close_all() end
-    build_room(H.layout)
-    S.built = H
+    build_room(H.layout, two)
+    S.built, S.built_two = H, two
     changed = true
-    DCT.log("office built behind %s, %d objects", H.name, #S.actors)
+    DCT.log("office built behind %s%s, %d objects", H.name, two and " with its second floor" or "", #S.actors)
   end
-  if open_wall(H) then changed = true end
+  if open_wall(H, two) then changed = true end
   if stretch_zone(H.layout, true) then changed = true; DCT.log("build zone stretched over the office") end
-  local ok, e = pcall(set_staff_area, H)
+  local ok, e = pcall(set_staff_area, H, two)
   if not ok then DCT.warn("staff area not set: %s", tostring(e))
   elseif e then
     changed = true
     DCT.log("staff area set over the office, hall area now %.0f x %.0f", H.loc.Size.X, H.loc.Size.Y)
+  end
+  -- The ports can come later (placed, or loaded): looked at again every few seconds.
+  if changed or os.clock() > (S.sockets_at or 0) then
+    S.sockets_at = os.clock() + 5
+    local ok2, e2 = pcall(upper_sockets, H.layout, two)
+    if not ok2 then DCT.warn("upstairs sockets: %s", tostring(e2)) end
   end
   if changed then
     DCT.after(500, function() if S.built == H then DCT.log("navigation updated for %d parts", refresh_nav(H)) end end)
@@ -1012,7 +1193,7 @@ local function buy()
   S.confirm_until = 0
   show_door(S.hall, false)
   -- Build first, then charge: nobody pays for an office that could not be built.
-  local ok, e = pcall(open_all, S.hall)
+  local ok, e = pcall(open_all, S.hall, false)
   if ok and (price == 0 or DCT.spend_money(price, "location")) then
     if not add_mark(gs, MARK) then DCT.warn("the purchase could not be stored in the save") end
     toast("The office is yours. Its door is on the south wall.")
@@ -1025,33 +1206,67 @@ local function buy()
   end
 end
 
+-- The second floor: a mark of its own ("Mod_TheOffice_Floor2").
+local function buy_upper()
+  local gs = current_game()
+  if not gs or S.world ~= ready_world or S.failed or not S.hall or S.two then return end
+  if not is_host(gs) or not has_mark(gs, MARK) or not gs:CanAfford(price_upper) then return end
+  if os.clock() > S.confirm2_until then S.confirm2_until = os.clock() + 6; return end
+  S.confirm2_until = 0
+  local ok, e = pcall(open_all, S.hall, true)
+  if ok and (price_upper == 0 or DCT.spend_money(price_upper, "location")) then
+    if not DCT.mark(UPPER_MARK) then DCT.warn("the second floor could not be stored in the save") end
+    S.two = true
+    toast("The second floor is yours. The stairs are on the west side of the office.")
+    DCT.log("second floor bought for %d", price_upper)
+  else
+    DCT.warn("second floor not built: %s", tostring(e))
+    local ok2, e2 = pcall(open_all, S.hall, false)            -- back to one floor
+    if not ok2 then S.failed = true; pcall(close_all); DCT.warn("office not rebuilt: %s", tostring(e2)) end
+    toast("The second floor could not be built. Nothing was charged.", true)
+  end
+end
+
 -- Live view on or off, from the card. Kept in config.json, so the launcher's "Doorway" setting follows it.
 local function toggle_view()
   live_view = not live_view
   cfg.doorway = live_view and "live" or "door"
   local ok, e = pcall(DCT.save_config, cfg)
   if not ok then DCT.warn("setting not saved: %s", tostring(e)) end
-  local H = S.built
-  if H then                                                   -- the doorway is rebuilt with or without the view
+  local H, two = S.built, S.built_two
+  if H then                                                   -- the doorways are rebuilt with or without the view
     close_all()
-    local ok2, e2 = pcall(open_all, H)
+    local ok2, e2 = pcall(open_all, H, two)
     if not ok2 then S.failed = true; pcall(close_all); DCT.warn("office not rebuilt: %s", tostring(e2)) end
   end
   DCT.log("live view %s", live_view and "on" or "off")
 end
 
 DCT.key("LEFT_MOUSE_BUTTON", function()
-  if not Card.button_hovered() then return end
   local gs = current_game()
-  if gs and has_mark(gs, MARK) then toggle_view() else buy() end
+  if Card.button_hovered(1) then
+    if gs and has_mark(gs, MARK) then toggle_view() else buy() end
+  elseif Card.button_hovered(2) then
+    buy_upper()
+  end
 end)
 
 local function card_state(gs, host, mine)
   if mine then
     local where = S.hall and S.hall.name:gsub("BP_DCT_Location_", "") or "hall"
-    return { meta = string.format("Yours. The door is on the south wall of the %s. The live view shows the other " ..
+    local state = { meta = string.format("Yours. The door is on the south wall of the %s. The live view shows the other " ..
       "side of the doorway; without it the doorway has a door you walk through.", where),
       button = live_view and "Live view: on" or "Live view: off", enabled = host }
+    if S.two then
+      state.meta = state.meta .. " Second floor: stairs on the west side, a balcony over the hall."
+    elseif host then
+      state.meta = state.meta .. " Add a second floor with stairs, more sockets and a balcony over the hall."
+      local afford = gs:CanAfford(price_upper)
+      local confirm = afford and os.clock() < S.confirm2_until
+      state.button2 = (confirm and "Confirm " or "2nd floor ") .. money(price_upper)
+      state.enabled2 = afford
+    end
+    return state
   end
   local meta = "An office behind the south wall of your hall, with power and data ports through the wall. It grows " ..
     "with your hall and takes its furniture along. Furnish it with desks, workstations and sofas from the build menu."
@@ -1060,6 +1275,164 @@ local function card_state(gs, host, mine)
   if os.clock() < S.confirm_until then return { meta = meta, button = "Confirm " .. money(price), enabled = true } end
   return { meta = meta, button = "Buy " .. money(price), enabled = true }
 end
+
+-- Two floors and the game's socket rule ----------------------------------------------------------------
+-- The game refuses "Leave the cell in front of the sockets of ... free" with things on the other floor (it looks at
+-- the floor plan only). In an office with two floors the mod checks again with the things on the same floor
+-- (floors.lua) and lets it through when none is in the way. Only for that refusal and only inside the office.
+
+local PORT_CLASS = nil
+-- Desks whose preview has no sockets yet: their two inputs at the back (measured on a placed workstation).
+local KNOWN_PORTS = { { -75, -12 }, { -75, 12 } }
+
+local function ports_of(a)
+  PORT_CLASS = PORT_CLASS or StaticFindObject("/Script/AITycoon.DCTCablePortComponent")
+  local list = {}
+  if not valid(PORT_CLASS) then return list end
+  local comps = a:K2_GetComponentsByClass(PORT_CLASS)
+  for i = 1, #comps do
+    local c = comps[i]:get()
+    local ok, vis = pcall(function() return c:IsVisible() end)
+    if valid(c) and ok and vis then
+      local w = c:K2_GetComponentLocation()
+      list[#list + 1] = { x = w.X, y = w.Y }
+    end
+  end
+  return list
+end
+
+local function def_box(def, x, y, yaw)
+  local ok, auto = pcall(function() return def.bAutoFootprint end)
+  if not ok or auto ~= false then return nil end
+  local e, c = def.FootprintExtent, def.FootprintCenter
+  return Floors.box(x, y, yaw, e.X, e.Y, c.X, c.Y)
+end
+
+-- Footprint and socket cells of a placed thing.
+local function shape_of(a, def, corner)
+  local p, yaw = a:K2_GetActorLocation(), a:K2_GetActorRotation().Yaw
+  local box = valid(def) and def_box(def, p.X, p.Y, yaw)
+  if not box then
+    local o, e = {}, {}
+    a:GetActorBounds(true, o, e, false)
+    box = { o.X - e.X + 2, o.Y - e.Y + 2, o.X + e.X - 2, o.Y + e.Y - 2 }
+  end
+  local cells = {}
+  for _, q in ipairs(ports_of(a)) do
+    cells[#cells + 1] = Floors.socket_cell(q.x, q.y, p.X, p.Y, yaw, corner[1], corner[2])
+  end
+  return { box = box, cells = cells, z = p.Z, addr = a:GetAddress() }
+end
+
+-- What stands in and around the office, read at most once a second: the check runs every frame while the player
+-- holds a refused preview.
+local shapes = { at = -10 }
+local function office_shapes(L)
+  if shapes.L == L and os.clock() - shapes.at < 1 then return shapes.list end
+  local area, corner, list = L.upper.area, { grid_corner() }, {}
+  for _, m in ipairs(DCT.find_all("BaquBuildManager")) do
+    m.Placed:ForEach(function(_, e)
+      local v = e:get()
+      local a = v.Actor
+      if valid(a) then
+        local p = a:K2_GetActorLocation()
+        if p.X > area[1] - 200 and p.X < area[3] + 200 and p.Y > area[2] - 200 and p.Y < area[4] + 200 then
+          local ok, sh = pcall(shape_of, a, v.Definition, corner)
+          if ok then list[#list + 1] = sh end
+        end
+      end
+    end)
+  end
+  shapes = { at = os.clock(), L = L, list = list }
+  return list
+end
+
+-- Footprint and socket cells of the thing the player holds, at the place asked for. src: the thing being moved, or
+-- the build preview.
+local function wanted_shape(def, x, y, yaw, src)
+  local corner = { grid_corner() }
+  local box = def_box(def, x, y, yaw)
+  local cells = {}
+  if valid(src) then
+    local p, syaw = src:K2_GetActorLocation(), src:K2_GetActorRotation().Yaw
+    if not box then
+      local o, e = {}, {}
+      src:GetActorBounds(true, o, e, false)
+      local hx, hy = e.X - 2, e.Y - 2
+      if math.abs(((yaw - syaw) % 180) - 90) < 45 then hx, hy = hy, hx end
+      box = { x - hx, y - hy, x + hx, y + hy }
+    end
+    local a = math.rad(yaw - syaw)
+    local c, s = math.cos(a), math.sin(a)
+    for _, pt in ipairs(ports_of(src)) do
+      local dx, dy = pt.x - p.X, pt.y - p.Y
+      cells[#cells + 1] = Floors.socket_cell(x + dx * c - dy * s, y + dx * s + dy * c, x, y, yaw, corner[1], corner[2])
+    end
+  end
+  local name = valid(def) and def:GetFName():ToString() or ""
+  if #cells == 0 and (name:find("Workstation") or name:find("DeskBank")) then
+    local a = math.rad(yaw)
+    local c, s = math.cos(a), math.sin(a)
+    for _, lp in ipairs(KNOWN_PORTS) do
+      cells[#cells + 1] = Floors.socket_cell(x + lp[1] * c - lp[2] * s, y + lp[1] * s + lp[2] * c, x, y, yaw, corner[1], corner[2])
+    end
+  end
+  return { box = box or Floors.box(x, y, yaw, 50, 50), cells = cells }
+end
+
+local function unwrap(v)
+  local ok, inner = pcall(function() return v:get() end)
+  return (ok and inner ~= nil) and inner or v
+end
+
+local function after_can_place(_, ...)
+  local H = S.built
+  if not (H and S.built_two) then return end
+  local check, req
+  local args = { ... }
+  for i = 1, select("#", ...) do
+    local x = unwrap(args[i])
+    if x ~= nil then
+      local okb, b = pcall(function() return x.bAllowed end)
+      if okb and type(b) == "boolean" then
+        check = x
+      else
+        local okz, z = pcall(function() return x.Transform.Translation.Z end)
+        if okz and type(z) == "number" then req = x end
+      end
+    end
+  end
+  if not (check and req) or check.bAllowed ~= false then return end
+  local okr, reason = pcall(function() return check.Reason:ToString() end)
+  if not (okr and type(reason) == "string" and reason:find(Floors.REASON, 1, true)) then return end
+  local t = req.Transform
+  local x, y, z = t.Translation.X, t.Translation.Y, t.Translation.Z
+  local r = H.layout.room
+  local room = { r.x1, r.y1, r.x2, r.y2 }
+  if not (x > room[1] and x < room[3] and y > room[2] and y < room[4]) then return end
+  local def = req.Definition
+  if not valid(def) then return end
+  local q = t.Rotation
+  local yaw = math.deg(2 * math.atan(q.Z, q.W))
+  local mover
+  local okm, mt = pcall(function() return req.MoveTarget end)
+  if okm and valid(mt) then mover = mt end
+  local src = mover
+  if not src then
+    local okp, pv = pcall(function() return S.pc.Builder.Preview end)
+    if okp and valid(pv) then src = pv end
+  end
+  local want = wanted_shape(def, x, y, yaw, src)
+  local level, skip, others = Floors.level(z, Layout.UPPER), mover and mover:GetAddress(), {}
+  for _, o in ipairs(office_shapes(H.layout)) do
+    if o.addr ~= skip and Floors.level(o.z, Layout.UPPER) == level then others[#others + 1] = o end
+  end
+  if Floors.check(want, others, room) then return end      -- something on this floor is in the way: the game is right
+  check.bAllowed = true
+  pcall(function() check.Reason = FText("") end)
+end
+
+DCT.hook("/Script/BaquBuild.BaquBuildRules:CanPlace", nil, after_can_place)
 
 -- Main loop ----------------------------------------------------------------------------------------
 
@@ -1071,6 +1444,7 @@ local function tick()
   S.world_obj = gs:GetWorld()
   local host = is_host(gs)
   local mine = has_mark(gs, MARK)
+  S.two = mine and DCT.has_mark(UPPER_MARK) or false
   local ok, e = pcall(Card.update, card_state(gs, host, mine))
   if not ok and not S.card_warned then S.card_warned = true; DCT.warn("card: %s", tostring(e)) end
   if host then                                                -- desk banks just placed: built for real
@@ -1097,7 +1471,7 @@ local function tick()
   local H = hall_info(loc)
   if S.hall ~= H then S.hall = H; DCT.log("hall in use: %s, door at x %.0f", H.name, H.layout.door.x) end
   if mine then
-    local ok2, e2 = pcall(open_all, H)
+    local ok2, e2 = pcall(open_all, H, S.two)
     if not ok2 then S.failed = true; pcall(close_all); error(e2, 0) end   -- once, not twice a second
     local pc = current_player(gs)
     S.pc = pc
@@ -1198,11 +1572,68 @@ DCT.test("game: hall area readable (staff only walk inside it)", function()
   local s = loc.Size
   assert(s.X > 0 and s.Y > 0, "no hall size")
   local H = S.built
-  if H and S.area == H and H.loc:GetAddress() == loc:GetAddress() then
+  if H and S.area and S.area:sub(1, #H.id) == H.id and H.loc:GetAddress() == loc:GetAddress() then
     local p, r = loc:K2_GetActorLocation(), H.layout.room
-    assert(s.X >= p.X - r.x1 and s.Y / 2 >= math.abs(r.y1 - p.Y), "area not stretched over the office")
+    local x1, y1 = r.x1, r.y1
+    if S.built_two then x1, y1 = H.layout.upper.area[1], H.layout.upper.area[2] end
+    assert(s.X >= p.X - x1 and s.Y / 2 >= math.abs(y1 - p.Y), "area not stretched over the office")
   end
   return string.format("%s area %.0f x %.0f", short_name(loc), s.X, s.Y)
+end)
+
+DCT.test("layout: second floor, stairs staff can walk and a balcony in the hall, in every hall", function()
+  local halls = {
+    Garage = { west = 300, east = 1000, south = -650, north = 250 },
+    Warehouse = { west = -400, east = 1000, south = -1100, north = 700 },
+    Logistics = { west = -1200, east = 1000, south = -1500, north = 1100 },
+    Datacenter = { west = -2000, east = 1000, south = -1900, north = 1500 } }
+  local out
+  for name, hall in pairs(halls) do
+    local L = Layout.compute(hall, 30)
+    local U, r = L.upper, L.room
+    local s = U.stairs
+    -- Steps the navigation mesh walks: at most 35 cm high, at most 44 degrees steep; the last one meets the landing.
+    assert(s.rise <= 35, name .. ": risers " .. s.rise)
+    assert(math.deg(math.atan(s.rise, Layout.STAIR_TREAD)) <= 44, name .. ": stairs too steep")
+    assert(math.abs(s.steps[#s.steps].top + s.rise - U.z) < 0.01, name .. ": the stairs miss the upper floor")
+    -- The stairwell lies west of the office and no farther south than the office's back wall.
+    assert(s.x2 <= r.x1 and s.y1 >= r.y1 and s.y2 <= r.y2, name .. ": stairwell out of place")
+    -- The openings are on the landings, inside the office's wall.
+    assert(s.low.y1 >= s.foot and s.low.y2 <= s.y2, name .. ": lower opening off the landing")
+    assert(s.high.y1 >= s.y1 and s.high.y2 <= s.head, name .. ": upper opening off the landing")
+    -- The balcony stays in the hall, above the door; the upper door is above the office door.
+    local b = U.balcony
+    assert(b.x1 >= hall.west and b.x2 <= hall.east and b.y1 == hall.south and b.y2 < hall.north, name .. ": balcony")
+    assert(U.door.x1 == L.door.x1 and U.door.z1 > L.door.height and U.door.height < U.height, name .. ": upper door")
+    -- The upper sockets are right above the ground floor ones.
+    for _, p in ipairs(L.ports) do
+      assert(p.socket_up.y == p.socket.y and p.socket_up.z - p.socket.z == U.z - Layout.FLOOR, name .. ": upper socket")
+    end
+    if name == "Datacenter" then
+      out = string.format("Datacenter: stairs x %.0f..%.0f y %.0f..%.0f, %d steps of %.1f cm, balcony x %.0f..%.0f",
+        s.x1, s.x2, s.y1, s.y2, #s.steps + 1, s.rise, b.x1, b.x2)
+    end
+  end
+  return out
+end)
+
+DCT.test("game: the upper floor fits the hall (ceiling, build zone, navigation)", function()
+  local L = Layout.compute(Layout.inside(DATACENTER))
+  local top = L.upper.height + Layout.WALL
+  for _, cn in ipairs({ "BaquBuildZone", "BaquBuildGrid" }) do
+    local a = DCT.find_all(cn)[1]
+    assert(a and valid(a.Area), cn .. " not found")
+    local p, e = a.Area:K2_GetComponentLocation(), a.Area:GetScaledBoxExtent()
+    assert(p.Z + e.Z >= L.upper.z + 100, cn .. " too low for the upper floor")
+  end
+  local loc = hall_in_use()
+  assert(loc, "no hall in use")
+  for _, sw in ipairs(side_walls(loc)) do assert(sw.z + sw.hz >= top, "the hall is lower than the upper floor") end
+  local v = DCT.find_all("NavMeshBoundsVolume")[1]
+  assert(valid(v), "no navigation bounds")
+  local o, e = {}, {}
+  v:GetActorBounds(false, o, e, false)
+  return string.format("office up to %.0f cm, navigation bounds up to %.0f", top, o.Z + e.Z)
 end)
 
 DCT.test("bank: 2 x N desks back to back on the grid, box at the end, a cable to every desk", function()
@@ -1288,4 +1719,22 @@ DCT.test("save marks, port items and Locations page readable", function()
   assert(#(FindAllOf("DCTLocationsPageWidget") or {}) > 0, "no Locations page")
   assert(#zone_boxes() == 2, "build zone and grid not found")
   return string.format("%d marks, office bought: %s", n, tostring(has_mark(gs, MARK)))
+end)
+
+DCT.test("floors: a desk downstairs no longer blocks the same spot upstairs, one on the same floor still does", function()
+  -- Measured: a workstation at -1500,-2400 (yaw 0) has its sockets at -1575,-2412 and -1575,-2388; grid corner
+  -- -2000,-2950. Upstairs the game refused a workstation at -1525,-2325 for that desk's socket cell.
+  local below = { box = Floors.box(-1500, -2400, 0, 75, 75), z = 0.6,
+    cells = { Floors.socket_cell(-1575, -2412, -1500, -2400, 0, -2000, -2950),
+      Floors.socket_cell(-1575, -2388, -1500, -2400, 0, -2000, -2950) } }
+  assert(below.cells[1][1] == -1600 and below.cells[1][2] == -2425 and below.cells[2][2] == -2400, "socket cells")
+  local want = { box = Floors.box(-1525, -2325, 0, 75, 75), cells = {} }
+  local room = { -2000, -2930, -200, -1930 }
+  assert(Floors.check(want, { below }, room), "the floor plan check should see the desk below")
+  assert(Floors.level(320, Layout.UPPER) == 2 and Floors.level(0.6, Layout.UPPER) == 1, "levels")
+  assert(Floors.check(want, {}, room) == nil, "upstairs with nothing on that floor: allowed")
+  -- A turned desk: its sockets face the other way.
+  local c = Floors.socket_cell(-1500 + 75, -2400 + 12, -1500, -2400, 180, -2000, -2950)
+  assert(c[1] == -1425 and c[3] == -1400, "cell of a turned desk")
+  assert(Floors.check({ box = Floors.box(-1000, -2000, 0, 75, 75), cells = {} }, {}, room), "a desk across the wall")
 end)
