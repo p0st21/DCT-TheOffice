@@ -21,11 +21,11 @@ local cfg = DCT.config({ price = 2500000, lights = true, ports = true, doorway =
 local price = math.floor(math.max(0, tonumber(cfg.price) or 2500000))
 local live_view = cfg.doorway ~= "door"
 
-local MARK = "Mod_TheOffice"                  -- in the save's list of XP marks: the office is bought
-local PORTS_MARK = "Mod_TheOffice_WallPorts_" -- .. hall: the ports were placed in this hall
-local IN_MARK = "Mod_TheOffice_In_"           -- .. hall: the office has been open behind this hall
-local MOVED_MARK = "Mod_TheOffice_Moved_"     -- .. hall: what was in its office has moved to a bigger hall's office
-local LOCATION = 7                            -- EDCTFinanceCategory::Location, the same as buying a hall
+-- In the save's list of XP marks: the office is bought. The marks per hall use DCT.mark, which names them
+-- "Mod_TheOffice_" .. name, the same names as before: "WallPorts_" .. hall (the ports were placed in this hall),
+-- "In_" .. hall (the office has been open behind this hall), "Moved_" .. hall (what was in its office has moved to a
+-- bigger hall's office). This one has no name after the mod's, which DCT.mark can't write, so it stays our own.
+local MARK = "Mod_TheOffice"
 local FLOOR = 0.6                             -- floor height of the halls
 local GRID_MODE = 1                           -- EBaquPlacementMode::Grid: the ports refuse free placement
 
@@ -33,11 +33,7 @@ local CARPET, WALL, CEILING, TRIM = { 0.10, 0.12, 0.16 }, { 0.55, 0.55, 0.52 }, 
 local DOOR_WOOD, FRAME, LINING, LAMP = { 0.30, 0.18, 0.09 }, { 0.36, 0.22, 0.12 }, { 0.42, 0.27, 0.15 }, { 1, 1, 0.95 }
 local ARCHITRAVE, OVERLAP = 8, 1          -- width of the wooden frame around the door; it covers the opening's edge by 1 cm
 
-local function valid(o)
-  if o == nil then return false end
-  local ok, r = pcall(function() return o:IsValid() end)
-  return ok and r == true
-end
+local valid = DCT.valid                   -- exists and is not destroyed; safe on empty object references
 
 local function money(n)
   local s = tostring(n):reverse():gsub("(%d%d%d)", "%1,"):reverse()
@@ -172,22 +168,22 @@ local function spawn(list, path, x, y, z, pitch, yaw)
   return a
 end
 
+-- Shapes come from the ModKit (DCT.block, DCT.shape: one material per colour). They are also kept in our own lists,
+-- which hold the lights, the plaque's text and the live view too. ROOM and DOOR are their groups for DCT.blocks_clear.
+local ROOM, DOOR = "room", "door"
+local group_of = ROOM
+
 -- A box from corner to corner. solid = false: no collision.
 local function block(list, x1, y1, z1, x2, y2, z2, color, solid)
-  if x2 - x1 < 0.01 or y2 - y1 < 0.01 or z2 - z1 < 0.01 then return end
-  local a = spawn(list, "/Script/Engine.StaticMeshActor", (x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2)
-  local c = a.StaticMeshComponent
-  c:SetMobility(2)
-  c:SetStaticMesh(class("/Engine/BasicShapes/Cube.Cube"))
-  a:SetActorScale3D({ X = (x2 - x1) / 100, Y = (y2 - y1) / 100, Z = (z2 - z1) / 100 })
-  c:SetCollisionEnabled(solid == false and 0 or 3)
-  local m = c:CreateDynamicMaterialInstance(0, class("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"), FName("None"))
-  if valid(m) then m:SetVectorParameterValue(FName("Color"), { R = color[1], G = color[2], B = color[3], A = 1 }) end
+  local a = DCT.block(x1, y1, z1, x2, y2, z2, { color = color, solid = solid ~= false, group = group_of })
+  if a then list[#list + 1] = a end
   return a
 end
 
-local function destroy(list)
+-- Removes the actors of a list, and the ModKit's record of the shapes of that group.
+local function destroy(list, group)
   for _, a in ipairs(list or {}) do if valid(a) then a:K2_DestroyActor() end end
+  if group then pcall(DCT.blocks_clear, group) end
 end
 
 -- The doorway -------------------------------------------------------------------------------
@@ -283,14 +279,9 @@ local SYMBOL_HEIGHT = 56                  -- middle of a symbol above the floor;
 
 -- A box sx long (along x before turning), sz high and sy thick, its middle at x, y, z, turned by pitch in the wall.
 local function bar(list, x, y, z, sx, sy, sz, pitch, color)
-  local a = spawn(list, "/Script/Engine.StaticMeshActor", x, y, z, pitch or 0, 0)
-  local c = a.StaticMeshComponent
-  c:SetMobility(2)
-  c:SetStaticMesh(class("/Engine/BasicShapes/Cube.Cube"))
-  a:SetActorScale3D({ X = sx / 100, Y = sy / 100, Z = sz / 100 })
-  c:SetCollisionEnabled(0)
-  local m = c:CreateDynamicMaterialInstance(0, class("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"), FName("None"))
-  if valid(m) then m:SetVectorParameterValue(FName("Color"), { R = color[1], G = color[2], B = color[3], A = 1 }) end
+  local a = DCT.shape("Cube", { x, y, z }, { sx, sy, sz },
+    { color = color, solid = false, group = ROOM, rot = pitch and pitch ~= 0 and { pitch = pitch } or nil })
+  list[#list + 1] = a
   return a
 end
 
@@ -396,13 +387,18 @@ end
 -- Before the purchase: a closed door on the hall side.
 local function build_door(L)
   local list = {}
-  architrave(list, L.door, L.wall_inner, 1)
-  leaf(list, L.door, L.wall_inner, 1)
+  group_of = DOOR
+  local ok, e = pcall(function()
+    architrave(list, L.door, L.wall_inner, 1)
+    leaf(list, L.door, L.wall_inner, 1)
+  end)
+  group_of = ROOM
+  if not ok then destroy(list, DOOR); error(e, 0) end
   return list
 end
 
 local function show_door(H, on)
-  if S.door and (not on or S.door.hall ~= H) then destroy(S.door.list); S.door = nil end
+  if S.door and (not on or S.door.hall ~= H) then destroy(S.door.list, DOOR); S.door = nil end
   if not on or S.door or S.no_door then return end
   local ok, r = pcall(build_door, H.layout)
   if ok then S.door = { hall = H, list = r } else S.no_door = true; DCT.warn("no door: %s", tostring(r)) end
@@ -621,23 +617,11 @@ local function with_reach(fn)
   return e
 end
 
--- Asks the game to place both ports, like the player would in grid mode. They cost their normal price.
-local function place_ports(gs, pc, H)
-  local builder = pc:GetBuilder()
-  local sent = 0
-  with_reach(function()
-    for _, port in ipairs(H.layout.ports) do
-      if not port_at(port) then
-        local def = DCT.object("/Game/DCT/Data/DA_Build_" .. port.name .. ".DA_Build_" .. port.name)
-        if def then
-          builder:ServerRequestPlace(def, { Rotation = { X = 0, Y = 0, Z = 0, W = 1 },
-            Translation = { X = port.x, Y = port.y, Z = FLOOR }, Scale3D = { X = 1, Y = 1, Z = 1 } }, GRID_MODE, nil, nil, 0)
-          sent = sent + 1
-        end
-      end
-    end
-  end)
-  DCT.after(1500, function()
+-- Asks the game to place both ports with DCT.place, like the player would in grid mode (the ports' places are on the
+-- game's own grid places, checked in game). They cost their normal price.
+local function place_ports(H)
+  local waiting, why = 0, nil
+  local function finish()
     if S.hall ~= H then return end
     local placed = 0
     for _, port in ipairs(H.layout.ports) do
@@ -645,15 +629,28 @@ local function place_ports(gs, pc, H)
       if a then placed = placed + 1; give_socket(a) end
     end
     if placed == #H.layout.ports then
-      add_mark(gs, PORTS_MARK .. H.name)
+      DCT.mark("WallPorts_" .. H.name)
       DCT.log("wall ports ready in %s", H.name)
     else
-      local why = last_build and last_build.reason ~= "" and last_build.reason or "unknown"
+      why = why or "unknown"
       DCT.warn("only %d of %d wall ports could be placed in %s: %s", placed, #H.layout.ports, H.name, why)
       toast("Office: the wall ports could not be placed (" .. why .. "). Clear the wall right of the door and load again.", true)
     end
-  end)
-  DCT.log("asked the game to place %d wall ports in %s", sent, H.name)
+  end
+  local function answered(actor, reason)
+    if not actor then why = why or reason end
+    waiting = waiting - 1
+    if waiting == 0 then finish() end
+  end
+  local missing = {}
+  for _, port in ipairs(H.layout.ports) do if not port_at(port) then missing[#missing + 1] = port end end
+  waiting = #missing
+  for _, port in ipairs(missing) do
+    local ok, e = DCT.place("DA_Build_" .. port.name, { x = port.x, y = port.y, z = FLOOR }, { done = answered })
+    if not ok then answered(nil, e) end
+  end
+  if #missing == 0 then finish() end
+  DCT.log("asked the game to place %d wall ports in %s", #missing, H.name)
 end
 
 -- Moving to a bigger hall ---------------------------------------------------------------------------
@@ -743,10 +740,10 @@ local function move_office(gs, pc, from, H)
   end
   if staff > 0 then DCT.log("%d staff moved along to their desks", staff) end
   -- Done once, also if something could not move: later moves would take what the player built there since.
-  add_mark(gs, MOVED_MARK .. from)
+  DCT.mark("Moved_" .. from)
   local ports = 0
   for _, port in ipairs(T.ports) do if port_at(port) then ports = ports + 1 end end
-  if ports == #T.ports and not has_mark(gs, PORTS_MARK .. H.name) then add_mark(gs, PORTS_MARK .. H.name) end
+  if ports == #T.ports and not DCT.has_mark("WallPorts_" .. H.name) then DCT.mark("WallPorts_" .. H.name) end
   DCT.log("moved %d of %d things from the office of %s to the office of %s", moved, #todo, from, H.name)
   if #left > 0 then
     DCT.warn("%d could not move (%s)", #left, last_move and last_move.reason or "unknown")
@@ -761,8 +758,8 @@ end
 local function old_offices(gs, H)
   local list = {}
   for name, L in pairs(all_layouts()) do
-    if name ~= H.name and L.room.y2 > H.layout.room.y2 and not has_mark(gs, MOVED_MARK .. name)
-      and (has_mark(gs, IN_MARK .. name) or has_mark(gs, PORTS_MARK .. name)) then
+    if name ~= H.name and L.room.y2 > H.layout.room.y2 and not DCT.has_mark("Moved_" .. name)
+      and (DCT.has_mark("In_" .. name) or DCT.has_mark("WallPorts_" .. name)) then
       list[#list + 1] = name
     end
   end
@@ -974,7 +971,7 @@ end
 -- Open and close --------------------------------------------------------------------------------
 
 local function close_all()
-  destroy(S.actors); S.actors, S.views = {}, nil
+  destroy(S.actors, ROOM); S.actors, S.views = {}, nil
   for _, H in pairs(S.halls) do
     close_wall(H)
     pcall(stretch_zone, H.layout, false)
@@ -1016,7 +1013,7 @@ local function buy()
   show_door(S.hall, false)
   -- Build first, then charge: nobody pays for an office that could not be built.
   local ok, e = pcall(open_all, S.hall)
-  if ok and (price == 0 or gs:TrySpendMoney(price, LOCATION)) then
+  if ok and (price == 0 or DCT.spend_money(price, "location")) then
     if not add_mark(gs, MARK) then DCT.warn("the purchase could not be stored in the save") end
     toast("The office is yours. Its door is on the south wall.")
     DCT.log("bought for %d", price)
@@ -1104,7 +1101,7 @@ local function tick()
     if not ok2 then S.failed = true; pcall(close_all); error(e2, 0) end   -- once, not twice a second
     local pc = current_player(gs)
     S.pc = pc
-    if not has_mark(gs, IN_MARK .. H.name) then add_mark(gs, IN_MARK .. H.name) end
+    if not DCT.has_mark("In_" .. H.name) then DCT.mark("In_" .. H.name) end
     if pc and S.move_checked ~= H then                       -- first, so the old ports move before new ones are bought
       S.move_checked = H
       for _, from in ipairs(old_offices(gs, H)) do
@@ -1112,9 +1109,9 @@ local function tick()
         if not ok3 then DCT.warn("moving the old office: %s", tostring(e3)) end
       end
     end
-    if cfg.ports and pc and S.ports_tried ~= H and not has_mark(gs, PORTS_MARK .. H.name) then
+    if cfg.ports and pc and S.ports_tried ~= H and not DCT.has_mark("WallPorts_" .. H.name) then
       S.ports_tried = H
-      local ok3, e3 = pcall(place_ports, gs, pc, H)
+      local ok3, e3 = pcall(place_ports, H)
       if not ok3 then DCT.warn("ports: %s", tostring(e3)) end
     end
   end
