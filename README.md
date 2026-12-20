@@ -236,6 +236,10 @@ In the DCT Launcher, or in `DCTMods/TheOffice/config.json`:
   boxes on the hall floor.
 - The two socket boxes are hidden but still take up their spot on the hall floor next to the door, about 60 x 70 cm
   each, so you can't build right there.
+- **Wall sockets gone or not working?** Open the game's console with the **`** key and type `office ports`. The mod
+  places any missing socket box again (at its normal price) and gives the boxes that stand their office-side sockets
+  again, on both floors. Host only. The console needs UE4SS's `ConsoleEnablerMod` (on in a default UE4SS install);
+  `office` alone lists the commands.
 - The live view costs a little frame rate. It only runs while you are within 15 m of the door and facing it. If you
   want none of it, switch it off.
 - The doorway is drawn by the mod: the hall's own wall is one 3D model that can't be cut, so the live view shows the

@@ -1871,6 +1871,49 @@ local function tick()
   show_door(H, not mine)
 end
 
+-- Console (the ` key, with UE4SS's ConsoleEnablerMod): "office ports" places the wall sockets again. Host only.
+-- Missing ports are bought and placed like at first; ports that stand give their office-side sockets again (both
+-- floors). UE4SS runs console commands on the game thread.
+local function regen_ports()
+  local gs = current_game()
+  if not gs then return "No game in play." end
+  if not is_host(gs) then return "Only the host can place the wall sockets." end
+  if not has_mark(gs, MARK) then return "You don't have the office yet." end
+  local H = S.hall
+  if not H or not current_player(gs) then return "The office isn't ready yet: try again in a moment." end
+  local missing = 0
+  for _, port in ipairs(H.layout.ports) do if not port_at(port) then missing = missing + 1 end end
+  S.ports_tried = H
+  place_ports(H)                     -- places what is missing; the ports that stand get their sockets again
+  pcall(upper_sockets, H.layout, S.two)
+  DCT.log("console: office ports (%d missing in %s)", missing, H.name)
+  return missing > 0 and string.format("Placing %d wall socket(s) in the %s office again.", missing,
+      H.name:gsub("BP_DCT_Location_", "")) or "Both wall sockets stand: their office-side sockets are back."
+end
+
+local COMMANDS = {
+  ports = { regen_ports, "place the wall sockets (power and data) again, on both floors" },
+}
+
+local ok_cmd, e_cmd = pcall(RegisterConsoleCommandHandler, "office", function(_, params, out)
+  local name = params and params[1] and tostring(params[1]):lower() or ""
+  local cmd = COMMANDS[name]
+  local function say(text)
+    pcall(function() out:Log(text) end)
+    DCT.log("console: %s", text)
+  end
+  if not cmd then
+    say("The Office commands:")
+    for k, c in pairs(COMMANDS) do say("  office " .. k .. ": " .. c[2]) end
+    return true
+  end
+  local ok, r = pcall(cmd[1])
+  say(ok and tostring(r) or ("office " .. name .. " failed: " .. tostring(r)))
+  if ok then toast(tostring(r)) end
+  return true
+end)
+if not ok_cmd then DCT.warn("console command not available: %s", tostring(e_cmd)) end
+
 DCT.every(500, function()
   local ok, e = pcall(tick)
   if not ok and S.error ~= e then S.error = e; DCT.warn("%s", tostring(e)) end
