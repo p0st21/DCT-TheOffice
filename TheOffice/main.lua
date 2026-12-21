@@ -4,8 +4,9 @@
 -- How it works (verified in game, see CLAUDE.md "Verified game facts"):
 -- - The purchase is a mark in the save's own list of XP marks (idea from the OutdoorArea mod by MajinBarx, MIT).
 -- - The room is made of simple shapes and built again after every load. The game does not save it.
--- - The hall is one 3D model that can't be cut, so the doorway shows a painted view on both sides, and the wall's
---   collision box is replaced by three boxes around the doorway.
+-- - The hall is one 3D model that can't be cut, so the doorway has a sliding door on each face; while it is open, a
+--   live view of the other side shows in the opening (portal.lua). The wall's collision box is replaced by three
+--   boxes around the doorway.
 -- - The game's build zone and grid are stretched over the office, and its navigation mesh is told about the new
 --   floor and doorway, so items can be built inside and staff can walk to them.
 -- - The ports are the game's own 3-way Power distributor and Network switch, placed with the game's own build call
@@ -14,22 +15,21 @@
 -- Single player / host only: guests in co-op do not get the room.
 local Layout = require("layout")
 local Card = require("card")
-local Portal = require("portal")
 local Bank = require("bank")
 local Floors = require("floors")
 local HR = require("hr")
 local Corner = require("corner")
 local Ops = require("ops")
+local Portal = require("portal")
 DCT.save_data()                               -- this save's own data (the Ops screen's place): start the watch
 
-local cfg = DCT.config({ price = 2500000, price_upper = 1500000, lights = true, ports = true, doorway = "live",
+local cfg = DCT.config({ price = 2500000, price_upper = 1500000, lights = true, ports = true,
   balcony = true, hr_mood = 5, hr_unrest = 10, hr_pizza = 25, hr_poach = 25, price_ops = 250000 })
 cfg.balcony = cfg.balcony ~= false                  -- with the second floor: the balcony and its door, or a closed wall
 local price = math.floor(math.max(0, tonumber(cfg.price) or 2500000))
 local price_upper = math.floor(math.max(0, tonumber(cfg.price_upper) or 1500000))
 local price_ops = math.floor(math.max(0, tonumber(cfg.price_ops) or 250000))
 local OPS_MARK = "OpsScreen"                  -- DCT.mark: the office's Ops screen is bought
-local live_view = cfg.doorway ~= "door"
 
 -- In the save's list of XP marks: the office is bought. The marks per hall use DCT.mark, which names them
 -- "Mod_TheOffice_" .. name, the same names as before: "WallPorts_" .. hall (the ports were placed in this hall),
@@ -180,7 +180,7 @@ local function spawn(list, path, x, y, z, pitch, yaw)
 end
 
 -- Shapes come from the ModKit (DCT.block, DCT.shape: one material per colour). They are also kept in our own lists,
--- which hold the lights, the plaque's text and the live view too. ROOM and DOOR are their groups for DCT.blocks_clear.
+-- which hold the lights and the plaque's text too. ROOM and DOOR are their groups for DCT.blocks_clear.
 local ROOM, DOOR = "room", "door"
 local group_of = ROOM
 
@@ -199,8 +199,8 @@ end
 
 -- The doorway -------------------------------------------------------------------------------
 -- A 110 x 210 cm opening with a wooden frame on both faces, wooden lining through the wall and a threshold.
--- The hall's own wall stays drawn in the opening, so each face shows either a live view of the other side
--- (portal.lua) or a closed-looking door leaf that the player walks through.
+-- The hall's own wall stays drawn in the opening: a sliding door on each face hides it, and while the door is open a
+-- live view of the other side (portal.lua) shows in the opening.
 
 local OFFICE_FACE_GAP = 3                  -- the office's own wall in front of the hall wall's outer face
 
@@ -238,7 +238,7 @@ local function hall_models()
 end
 
 -- One doorway through the hall's south wall: d is the office door or the upper door to the balcony.
--- Its live views (if on) are added to S.views.
+-- Its live views are added to S.views.
 local function build_doorway(L, d)
   local list = S.actors
   local office_face = L.wall_outer - OFFICE_FACE_GAP
@@ -251,36 +251,25 @@ local function build_doorway(L, d)
   block(list, d.x1, office_face, sill, d.x2, L.wall_inner, d.z1 + 0.8, LINING, sill < d.z1)
   architrave(list, d, L.wall_inner, 1)
   architrave(list, d, office_face, -1)
-  -- A door leaf on each face. With the live view it shows only from far away (or while the view's camera rests),
-  -- so the doorway never looks like a black hole.
-  local function leaf_of(face, out)
-    local first = #list + 1
-    leaf(list, d, face, out)
-    local mine = {}
-    for i = first, #list do mine[#mine + 1] = list[i] end
-    return mine
-  end
-  local hall_leaf, office_leaf = leaf_of(L.wall_inner, 1), leaf_of(office_face, -1)
-  if live_view then
-    local door = { x1 = d.x1, x2 = d.x2, z1 = d.z1, z2 = d.height }
-    local ok, e = pcall(function()
-      local views = {
-        -- From the hall: the panel just in front of the hall's wall; the cut just behind that wall's face.
-        Portal.create({ world = S.world_obj, door = door, side = 1, plane = L.wall_inner + 2, cut = L.wall_inner - 0.5,
-          view = 2000, hide = hall_models(), list = list, pixels = 1024, leaf = hall_leaf, hide_actors = office_leaf }),
-        -- From the office: the hall model is what we want to see, so only its outer face is cut away.
-        Portal.create({ world = S.world_obj, door = door, side = -1, plane = office_face - 1, cut = L.wall_outer + 1,
-          view = 6000, list = list, pixels = 1024, leaf = office_leaf, hide_actors = hall_leaf }),
-      }
-      S.views = S.views or {}
-      for _, v in ipairs(views) do S.views[#S.views + 1] = v end
-    end)
-    if not ok then
-      DCT.warn("no live view, using doors: %s", tostring(e))
-      for _, a in ipairs(hall_leaf) do pcall(function() a:SetActorHiddenInGame(false) end) end
-      for _, a in ipairs(office_leaf) do pcall(function() a:SetActorHiddenInGame(false) end) end
-    end
-  end
+  -- The sliding doors are made after the room: they move.
+  S.slide_pending = S.slide_pending or {}
+  S.slide_pending[#S.slide_pending + 1] = d
+  -- The live views lie just behind the doors' leaves, so they only show while the door is open. With no leaf of
+  -- their own: while a view's camera rests, its panel is hidden and the opening shows the hall's wall.
+  local door = { x1 = d.x1, x2 = d.x2, z1 = d.z1, z2 = d.height }
+  local ok, e = pcall(function()
+    local views = {
+      -- From the hall: the panel just in front of the hall's wall; the cut just behind that wall's face.
+      Portal.create({ world = S.world_obj, door = door, side = 1, plane = L.wall_inner + 2, cut = L.wall_inner - 0.5,
+        view = 2000, hide = hall_models(), list = list, pixels = 1024 }),
+      -- From the office: the hall model is what we want to see, so only its outer face is cut away.
+      Portal.create({ world = S.world_obj, door = door, side = -1, plane = office_face - 1, cut = L.wall_outer + 1,
+        view = 6000, list = list, pixels = 1024 }),
+    }
+    S.views = S.views or {}
+    for _, v in ipairs(views) do S.views[#S.views + 1] = v end
+  end)
+  if not ok then DCT.warn("no live view: %s", tostring(e)) end
 end
 
 -- Signs ------------------------------------------------------------------------------------------
@@ -447,15 +436,69 @@ local function build_balcony(L)
   end
 end
 
+-- The sliding door ------------------------------------------------------------------------------
+-- A leaf on each face of the doorway, in front of the frame and of the live view's panel, under a rail. Both run west
+-- along the wall together (east of the door stand the wall ports) while somebody is near, on that door's floor.
+local SLIDE_GAP = 4                       -- the leaf covers the frame by this much on each side
+local function build_sliding_door(L, d)
+  local list = S.actors
+  local x1, x2 = d.x1 - SLIDE_GAP, d.x2 + SLIDE_GAP
+  local run = (x2 - x1) + 4
+  local parts = {}
+  local function part(ax1, ay1, az1, ax2, ay2, az2, color)
+    local a = DCT.block(ax1, ay1, az1, ax2, ay2, az2, { color = color, solid = false, group = ROOM })
+    if a then list[#list + 1] = a; parts[#parts + 1] = a end
+  end
+  -- face: y of the wall face; out: +1 toward the hall (larger y), -1 toward the office.
+  for _, f in ipairs({ { L.wall_inner, 1 }, { L.wall_outer - OFFICE_FACE_GAP, -1 } }) do
+    local face, out = f[1], f[2]
+    local function y(a, b) return math.min(face + a * out, face + b * out), math.max(face + a * out, face + b * out) end
+    local ry1, ry2 = y(0, 9)
+    block(list, x1 - run, ry1, d.height + ARCHITRAVE, x2 + 4, ry2, d.height + ARCHITRAVE + 5, TRIM, false)   -- the rail
+    local ly1, ly2 = y(5, 8)
+    part(x1, ly1, d.z1 + 0.5, x2, ly2, d.height + ARCHITRAVE - 1, DOOR_WOOD)
+    local py1, py2 = y(8, 11)
+    part(x2 - 14, py1, d.z1 + 85, x2 - 10, py2, d.z1 + 125, { 0.75, 0.75, 0.75 })   -- the pull, at the leading edge
+  end
+  if #parts == 0 then error("no door leaf", 0) end
+  local near = { d.x1 - 150, L.wall_outer - 250, d.x2 + 150, L.wall_inner + 250 }
+  local handle = DCT.door(parts, { slide = { -run, 0, 0 }, seconds = 1.2, near = near })
+  -- Who opens it: anybody in front of it, at its height (the doors of both floors lie one above the other).
+  S.slides = S.slides or {}
+  S.slides[#S.slides + 1] = { handle = handle, near = near, z1 = d.z1 - 20, z2 = d.z1 + 230 }
+end
+
+local function remove_slides()
+  for _, s in ipairs(S.slides or {}) do pcall(s.handle.remove) end
+  S.slides, S.slide_pending = nil, nil
+end
+
+-- Opens a sliding door while a pawn (a player or staff) stands near it at its height; else closes it.
+local function drive_slides()
+  if not S.slides then return end
+  local pawns = {}
+  for _, a in ipairs(DCT.find_all("Pawn") or {}) do
+    local ok, q = pcall(function() return a:K2_GetActorLocation() end)
+    if ok and q then pawns[#pawns + 1] = q end
+  end
+  for _, s in ipairs(S.slides) do
+    local n, open = s.near, false
+    for _, q in ipairs(pawns) do
+      if q.X > n[1] and q.X < n[3] and q.Y > n[2] and q.Y < n[4] and q.Z > s.z1 and q.Z < s.z2 then open = true; break end
+    end
+    if s.open ~= open then s.open = open; s.handle.open(open) end
+  end
+end
+
 -- two: with the second floor and its stairs; balcony: with it also the balcony and the door out to it.
 local function build_room(L, two, balcony)
   local list, r, d, t = S.actors, L.room, L.door, Layout.WALL
   local U = L.upper
   balcony = two and balcony
   local top = two and U.height or r.height                  -- top of the office's walls
-  S.views = nil
+  S.views, S.slide_pending = nil, nil
   -- Not movable: in co-op the game sends positions relative to a movable floor (see OutdoorArea).
-  -- It reaches through the doorway to the hall's wall face, so the live view never looks under a floor edge.
+  -- It reaches through the doorway to the hall's wall face.
   local floor = block(list, r.x1 - t, r.y1 - t, FLOOR - 20, r.x2 + t, L.wall_inner, FLOOR, CARPET)
   floor.StaticMeshComponent:SetMobility(1)
   if two then
@@ -509,6 +552,9 @@ local function build_room(L, two, balcony)
   end
   local ok, e = pcall(build_signs, L, two)
   if not ok then DCT.warn("signs: %s", tostring(e)) end
+  -- The sliding doors, last: they move along the wall.
+  for _, dw in ipairs(S.slide_pending or {}) do build_sliding_door(L, dw) end
+  S.slide_pending = nil
 end
 
 -- Before the purchase: a closed door on the hall side.
@@ -1436,6 +1482,7 @@ end)
 -- Open and close --------------------------------------------------------------------------------
 
 local function close_all()
+  remove_slides()
   destroy(S.actors, ROOM); S.actors, S.views = {}, nil
   pcall(ops_clear)
   for _, H in pairs(S.halls) do
@@ -1526,22 +1573,7 @@ local function buy_upper()
   end
 end
 
--- Live view on or off, from the card. Kept in config.json, so the launcher's "Doorway" setting follows it.
-local function toggle_view()
-  live_view = not live_view
-  cfg.doorway = live_view and "live" or "door"
-  local ok, e = pcall(DCT.save_config, cfg)
-  if not ok then DCT.warn("setting not saved: %s", tostring(e)) end
-  local H, two = S.built, S.built_two
-  if H then                                                   -- the doorways are rebuilt with or without the view
-    close_all()
-    local ok2, e2 = pcall(open_all, H, two)
-    if not ok2 then S.failed = true; pcall(close_all); DCT.warn("office not rebuilt: %s", tostring(e2)) end
-  end
-  DCT.log("live view %s", live_view and "on" or "off")
-end
-
--- The balcony (and the upstairs door out to it) on or off, from the card. Kept in config.json like the live view.
+-- The balcony (and the upstairs door out to it) on or off, from the card. Kept in config.json.
 local function toggle_balcony()
   cfg.balcony = not cfg.balcony
   local ok, e = pcall(DCT.save_config, cfg)
@@ -1557,7 +1589,7 @@ end
 DCT.key("LEFT_MOUSE_BUTTON", function()
   local gs = current_game()
   if Card.button_hovered(1) then
-    if gs and has_mark(gs, MARK) then toggle_view() else buy() end
+    if not (gs and has_mark(gs, MARK)) then buy() end
   elseif Card.button_hovered(2) then
     if not S.two then buy_upper() elseif balcony_hall(S.hall) then toggle_balcony() end
   elseif Card.button_hovered(3) then
@@ -1576,9 +1608,8 @@ end)
 local function card_state(gs, host, mine)
   if mine then
     local where = S.hall and S.hall.name:gsub("BP_DCT_Location_", "") or "hall"
-    local state = { meta = string.format("Yours. The door is on the south wall of the %s. The live view shows the other " ..
-      "side of the doorway; without it the doorway has a door you walk through.", where),
-      button = live_view and "Live view: on" or "Live view: off", enabled = host }
+    local state = { meta = string.format("Yours. The door is on the south wall of the %s: it slides open when someone " ..
+      "comes near.", where) }
     if S.two and not balcony_hall(S.hall) then
       state.meta = state.meta .. " Second floor: stairs on the west side. A balcony over the hall comes with the " ..
         "Datacenter hall (this hall is too low for it)."
@@ -1919,7 +1950,13 @@ DCT.every(500, function()
   if not ok and S.error ~= e then S.error = e; DCT.warn("%s", tostring(e)) end
 end)
 
--- The live view follows the player's eye every frame.
+-- The sliding doors of the real doorways open for whoever comes near.
+DCT.every(250, function()
+  local ok, e = pcall(drive_slides)
+  if not ok and S.slide_error ~= e then S.slide_error = e; DCT.warn("sliding door: %s", tostring(e)) end
+end)
+
+-- The live view behind the sliding doors follows the player's eye every frame.
 DCT.every(1, function()
   if not S.views or not S.built then return end
   local ok, e = pcall(function()

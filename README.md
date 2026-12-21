@@ -20,9 +20,9 @@ sofas and plants.
 
 - **Moves along when you upgrade your hall:** what you built in the office, the wall sockets and the staff sitting
   there move to the same places in the new, bigger office.
-- **A 110 x 210 cm doorway** with a wooden frame. By default it shows a **live view** of the other side when you are
-  near it: from the hall you see into the office, and from the office you see into the hall. From further away it
-  shows a closed wooden door. An **OFFICE** plaque hangs above it on the hall side.
+- **A 110 x 210 cm doorway with a sliding door** and a wooden frame. The door slides open when you or your staff come
+  near and closes again behind you. While it is open, a **live view** shows the other side: from the hall you see into
+  the office, and from the office you see into the hall. An **OFFICE** plaque hangs above it on the hall side.
 - **Power and data through the wall:** a power socket and a data socket on the hall wall next to the door, and the
   matching sockets on the office side, each marked by a sign above it on both sides (a yellow lightning bolt for
   power, a green network symbol for data). Plug your hall's power and network in on one side and cable your
@@ -108,17 +108,14 @@ the Office card instead of the Staff page.
    sockets on the office side.
 5. Build in the office with the game's normal build mode.
 
-On the Office card, the button **Live view: on / off** switches the live view. When it is off, the doorway has a
-wooden door that you walk through.
-
 ### The second floor
 
 1. Once the office is yours, the Office card shows a second button, **2nd floor $1,500,000**. Click it, then click
    **Confirm** within a few seconds. The money is only taken if the floor could be built.
 2. The stairs are in a stairwell on the west side of the office: the opening is in the office's west wall, next to
    the hall's wall. They come out on the upper floor at the back of the office.
-3. In the Datacenter hall, the door upstairs above the office door leads onto the balcony in the hall. It follows the Doorway setting
-   (live view or door) like the office door.
+3. In the Datacenter hall, the door upstairs above the office door leads onto the balcony in the hall. It slides open like the office door,
+   but only for people on the upper floor.
 4. The upstairs power and data sockets sit on the wall above the ground floor ones. Cable your upstairs desks from
    them.
 5. Once the second floor is yours, in the Datacenter hall the Office card's second button switches the balcony: **Balcony: on** or
@@ -219,7 +216,6 @@ In the DCT Launcher, or in `DCTMods/TheOffice/config.json`:
 | Price of the office | $2,500,000 | |
 | Price of the second floor | $1,500,000 | Bought on the Office card once the office is yours |
 | Price of the office Ops screen | $250,000 | Bought once on the Office card; then switched on and off for free |
-| Doorway | Live view | **Live view** or **Door**. The Office card switches it too |
 | Balcony over the hall (second floor) | on | The balcony and the upstairs door to it, Datacenter hall only. The Office card switches it too |
 | Ceiling lights in the office | on | |
 | Power and data sockets through the wall | on | Placed once per hall |
@@ -240,10 +236,10 @@ In the DCT Launcher, or in `DCTMods/TheOffice/config.json`:
   places any missing socket box again (at its normal price) and gives the boxes that stand their office-side sockets
   again, on both floors. Host only. The console needs UE4SS's `ConsoleEnablerMod` (on in a default UE4SS install);
   `office` alone lists the commands.
-- The live view costs a little frame rate. It only runs while you are within 15 m of the door and facing it. If you
-  want none of it, switch it off.
-- The doorway is drawn by the mod: the hall's own wall is one 3D model that can't be cut, so the live view shows the
-  other side on a panel in the opening.
+- The live view costs a little frame rate. It only runs while you are within 15 m of the door and facing it.
+- The doorway is drawn by the mod: the hall's own wall is one 3D model that can't be cut, so the open door shows the
+  other side on a panel in the opening. If the door opens for a worker while you are far away, the opening shows the
+  hall's wall.
 - Staff only go where the game counts as part of the hall. While the office is open, the mod makes the hall's area
   cover it (and the same depth past the north wall, where nobody can go). Without the mod, staff at office desks
   can't reach them.
@@ -275,7 +271,7 @@ In the DCT Launcher, or in `DCTMods/TheOffice/config.json`:
 
 ## Tested
 
-In single player: buying, the room and the doorway (live view, door, door from far away) in all four halls; the
+In single player: buying, the room and the doorway in all four halls (the sliding door with the live view in the Garage); the
 plaque and the socket signs on both sides in the Datacenter hall;
 building workstations inside, with staff walking in and working, and the wall sockets carrying power and network;
 upgrading Garage to Warehouse to Logistics to Datacenter, with the office's things and sockets moving along; loading
