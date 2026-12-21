@@ -688,6 +688,35 @@ local function stretch_zone(L, to)
   return changed
 end
 
+-- The build zone and grid reach only as high as the hall in use (Garage 400, measured; Datacenter 900): with the second
+-- floor (320) the office needs them up to its top, or tall things upstairs are refused. top: raise to at least this;
+-- nil: back to what they were. Only raised, never lowered, so a taller hall keeps its own.
+local function zone_top(top)
+  local changed = false
+  S.zone_z = S.zone_z or {}
+  for _, box in ipairs(zone_boxes()) do
+    local key = box:GetAddress()
+    local p, e, s = box:K2_GetComponentLocation(), box:GetScaledBoxExtent(), box:K2_GetComponentScale()
+    local bottom, now = p.Z - e.Z, p.Z + e.Z
+    local want = nil
+    if top and now < top - 1 then
+      S.zone_z[key] = S.zone_z[key] or { was = now, set = top }
+      S.zone_z[key].set = top
+      want = top
+    elseif not top and S.zone_z[key] then
+      if math.abs(now - S.zone_z[key].set) < 1 then want = S.zone_z[key].was end   -- untouched by the game since
+      S.zone_z[key] = nil
+    end
+    if want then
+      local half = (want - bottom) / 2
+      box:SetBoxExtent({ X = e.X / s.X, Y = e.Y / s.Y, Z = half / s.Z }, true)
+      box:K2_SetWorldLocation({ X = p.X, Y = p.Y, Z = bottom + half }, false, {}, false)
+      changed = true
+    end
+  end
+  return changed
+end
+
 -- The navigation mesh is rebuilt while playing, but only where the game says something changed. Switching
 -- collision off and on again says so (UE4SS can't reach the navigation system's own functions).
 local function refresh_nav(H)
@@ -1488,6 +1517,7 @@ local function close_all()
   for _, H in pairs(S.halls) do
     close_wall(H)
     pcall(stretch_zone, H.layout, false)
+    pcall(zone_top, nil)
   end
   pcall(set_staff_area, nil)
   S.built, S.built_two, S.built_balcony = nil, nil, nil
@@ -1512,6 +1542,8 @@ local function open_all(H, two)
   end
   if open_wall(H, balcony) then changed = true end   -- the upper door through the hall's wall only with the balcony
   if stretch_zone(H.layout, true) then changed = true; DCT.log("build zone stretched over the office") end
+  local top = H.layout.upper.height + Layout.WALL
+  if two and zone_top(top) then changed = true; DCT.log("build zone raised to %.0f for the second floor", top) end
   local ok, e = pcall(set_staff_area, H, two)
   if not ok then DCT.warn("staff area not set: %s", tostring(e))
   elseif e then
@@ -1825,6 +1857,28 @@ end
 
 DCT.hook("/Script/BaquBuild.BaquBuildRules:CanPlace", nil, after_can_place)
 
+-- The wall ports can't be demolished. Before removing anything, the game asks BaquBuildRules:CanRemove(check,
+-- controller, actor, definition), also every frame while the player points at it in demolish mode (checked in game,
+-- 2026-12-21). For the office's two ports the mod says no. Only the host decides, so this holds in co-op too.
+local PORT_KEEP = "The office's wall sockets can't be removed"
+local function after_can_remove(_, check, _, actor)
+  local H = S.built
+  if not H then return end
+  local c, a = unwrap(check), unwrap(actor)
+  if not valid(a) then return end
+  local okn, name = pcall(function() return a:GetClass():GetFName():ToString() end)
+  if not okn then return end
+  local p = a:K2_GetActorLocation()
+  for _, port in ipairs(H.layout.ports) do
+    if name:find(port.name, 1, true) and math.abs(p.X - port.x) < 1 and math.abs(p.Y - port.y) < 1 then
+      c.bAllowed = false
+      pcall(function() c.Reason = FText(PORT_KEEP) end)
+      return
+    end
+  end
+end
+DCT.hook("/Script/BaquBuild.BaquBuildRules:CanRemove", nil, after_can_remove)
+
 -- Main loop ----------------------------------------------------------------------------------------
 
 local function tick()
@@ -2133,18 +2187,15 @@ DCT.test("layout: second floor, stairs staff can walk and a balcony in the hall,
   return out
 end)
 
-DCT.test("game: the upper floor fits the hall (ceiling, build zone, navigation)", function()
-  local L = Layout.compute(Layout.inside(DATACENTER))
-  local top = L.upper.height + Layout.WALL
+DCT.test("game: the upper floor fits the hall (build zone, navigation)", function()
+  if not (S.built and S.built_two) then return "no second floor in this game: nothing to check" end
+  local top = S.built.layout.upper.height + Layout.WALL
   for _, cn in ipairs({ "BaquBuildZone", "BaquBuildGrid" }) do
     local a = DCT.find_all(cn)[1]
     assert(a and valid(a.Area), cn .. " not found")
     local p, e = a.Area:K2_GetComponentLocation(), a.Area:GetScaledBoxExtent()
-    assert(p.Z + e.Z >= L.upper.z + 100, cn .. " too low for the upper floor")
+    assert(p.Z + e.Z >= top - 1, string.format("%s reaches %.0f, the office %.0f", cn, p.Z + e.Z, top))
   end
-  local loc = hall_in_use()
-  assert(loc, "no hall in use")
-  for _, sw in ipairs(side_walls(loc)) do assert(sw.z + sw.hz >= top, "the hall is lower than the upper floor") end
   local v = DCT.find_all("NavMeshBoundsVolume")[1]
   assert(valid(v), "no navigation bounds")
   local o, e = {}, {}

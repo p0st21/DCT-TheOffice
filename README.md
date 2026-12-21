@@ -232,6 +232,8 @@ In the DCT Launcher, or in `DCTMods/TheOffice/config.json`:
   boxes on the hall floor.
 - The two socket boxes are hidden but still take up their spot on the hall floor next to the door, about 60 x 70 cm
   each, so you can't build right there.
+- The two wall socket boxes by the door **can't be demolished** while the office is yours: the game says "The office's
+  wall sockets can't be removed".
 - **Wall sockets gone or not working?** Open the game's console with the **`** key and type `office ports`. The mod
   places any missing socket box again (at its normal price) and gives the boxes that stand their office-side sockets
   again, on both floors. Host only. The console needs UE4SS's `ConsoleEnablerMod` (on in a default UE4SS install);
